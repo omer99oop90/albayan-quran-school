@@ -216,8 +216,12 @@
       }
       if (window.AlbayanPermissions) {
         window.AlbayanPermissions.applyNavPermissions(u);
-        window.AlbayanPermissions.enforcePageAccess(u);
+        if (!window.AlbayanPermissions.enforcePageAccess(u)) return;
       } else {
+        if (u.role === 'teacher' || u.role === 'معلم') {
+          window.location.replace('circles.html');
+          return;
+        }
         const usersLink = document.getElementById('usersMenuLink');
         if (usersLink && u.role && u.role !== 'admin') {
           usersLink.style.display = 'none';

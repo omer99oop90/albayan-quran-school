@@ -3697,18 +3697,34 @@ html[data-theme="dark"] .circles-hero-card {
 }
 
 /* ==========================================================================
-   CIRCLE COMPARISON METRIC SELECTOR & DOUBLE-TAP FULLSCREEN OVERLAY
+   CIRCLE COMPARISON METRIC SELECTOR & TRUE DOUBLE-TAP FULLSCREEN OVERLAY
    ========================================================================== */
-.chart-head-controls {
+.chart-card-head-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chart-card-top-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  flex-wrap: nowrap;
+}
+
+.chart-card-top-row h2 {
+  margin: 0;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .comparison-metric-select {
   padding: 6px 10px;
   min-height: 36px;
+  max-width: 195px;
   border-radius: 10px;
   border: 1px solid var(--an-border);
   background: var(--an-input-bg);
@@ -3717,6 +3733,8 @@ html[data-theme="dark"] .circles-hero-card {
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
+  margin-inline-start: auto;
+  flex-shrink: 0;
 }
 
 .legend-indigo i {
@@ -3735,24 +3753,34 @@ html[data-theme="dark"] .comparison-metric-select {
 .chart-card,
 .honor-board-card,
 .grades-dist-card,
-.exam-smart-insights-card {
+.exam-smart-insights-card,
+.analytics-card {
   cursor: zoom-in;
+  touch-action: manipulation;
 }
 
 .an-fs-overlay {
-  padding: 10px !important;
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  height: 100dvh !important;
+  padding: 0 !important;
+  margin: 0 !important;
   z-index: 10050 !important;
-  background: rgba(15, 23, 42, 0.75) !important;
-  backdrop-filter: blur(4px);
+  background: var(--an-surface, #f8fafc) !important;
+  display: flex;
+  align-items: stretch;
+  justify-content: stretch;
 }
 
-.an-fs-card {
+.an-fs-shell {
   width: 100% !important;
-  max-width: 1040px !important;
-  height: calc(100vh - 20px) !important;
-  height: calc(100dvh - 20px) !important;
-  max-height: 100dvh !important;
-  border-radius: 20px !important;
+  height: 100% !important;
+  max-width: 100% !important;
+  max-height: 100% !important;
+  border-radius: 0 !important;
+  background: var(--an-card, #ffffff);
   display: flex !important;
   flex-direction: column !important;
   overflow: hidden !important;
@@ -3761,32 +3789,85 @@ html[data-theme="dark"] .comparison-metric-select {
 
 .an-fs-head {
   flex-shrink: 0;
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 18px 14px;
+  border-bottom: 1px solid var(--an-border);
+  background: var(--an-card, #ffffff);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.an-fs-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--an-text);
+}
+
+.an-fs-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--an-muted);
+}
+
+.an-fs-close-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  border-radius: 50%;
+  border: 1px solid var(--an-border) !important;
+  background: var(--an-surface) !important;
+  color: var(--an-text) !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .an-fs-body {
   flex: 1;
   overflow: auto;
-  padding: 18px;
+  padding: 16px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  justify-content: flex-start;
-  background: var(--an-surface);
+  justify-content: center;
+  background: var(--an-surface, #f8fafc);
 }
 
 .an-fs-cloned-card {
   width: 100% !important;
+  margin: 0 !important;
   cursor: default !important;
 }
 
 .an-fs-cloned-card .an-svg-chart,
-.an-fs-cloned-card .an-grouped-bar-svg {
+.an-fs-cloned-card .an-grouped-bar-svg,
+.an-fs-svg {
   width: 100% !important;
   min-width: 0 !important;
-  max-height: 68dvh;
+  min-height: 280px !important;
+  height: auto !important;
+  max-height: 70dvh !important;
 }
 
+html[data-theme="dark"] .an-fs-overlay,
 html[data-theme="dark"] .an-fs-body {
   background: #0f172a !important;
+}
+
+html[data-theme="dark"] .an-fs-shell,
+html[data-theme="dark"] .an-fs-head {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+}
+
+html[data-theme="dark"] .an-fs-close-btn {
+  background: #0f172a !important;
+  border-color: #334155 !important;
+  color: #f1f5f9 !important;
 }
 
 

@@ -320,6 +320,24 @@
       const canAccessCv = hasPerm("student_cv");
       const canAccessExams = hasPerm("exams");
       const canAccessAnalytics = hasPerm("analytics");
+      const canAccessCertificates = (window.AlbayanPermissions && typeof window.AlbayanPermissions.canAccessCertificates === 'function')
+        ? window.AlbayanPermissions.canAccessCertificates(meData)
+        : (meData.role !== 'teacher' && meData.role !== 'معلم' && meData.role !== 'student');
+
+      // Certificates Studio links (hidden completely for teachers)
+      document.documentElement.classList.toggle('albayan-no-certificates', !canAccessCertificates);
+      const certLinks = document.querySelectorAll('#certificatesMenuLink, #linkCertificates, a[href="/certificates"], a[href*="certificates.html"]');
+      certLinks.forEach(el => {
+        el.style.display = canAccessCertificates ? '' : 'none';
+      });
+      const moreFeaturedGrid = document.querySelector('.more-featured-grid');
+      if (moreFeaturedGrid) {
+        const certCard = document.getElementById('linkCertificates');
+        const usersCard = document.getElementById('linkUsers');
+        const visibleCount = (certCard && canAccessCertificates ? 1 : 0) + (usersCard && canAccessUsers ? 1 : 0);
+        moreFeaturedGrid.style.display = visibleCount > 0 ? '' : 'none';
+        moreFeaturedGrid.style.gridTemplateColumns = visibleCount === 1 ? '1fr' : '';
+      }
 
       // Circles link
       const navCircles = document.getElementById('mobileNavCircles');

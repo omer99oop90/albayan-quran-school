@@ -914,6 +914,33 @@
       return roleStr === 'supervisor' || roleStr === 'مشرف';
     }
 
+    function canAccessCertificates(userObj) {
+      var u = userObj || getCurrentUser();
+      if (!u || u.role === 'student') return false;
+      var roleStr = String(u.role || '').trim().toLowerCase();
+      if (roleStr === 'teacher' || roleStr === 'معلم') return false;
+      if (isAdminUser(u)) return true;
+      return roleStr === 'supervisor' || roleStr === 'مشرف' || hasPermission('certificates', u);
+    }
+
+    function syncPreRenderCertificateClass(userObj) {
+      if (typeof document === 'undefined' || !document.documentElement) return;
+      var u = userObj || getCurrentUser();
+      if (!u || u.role === 'student') return;
+      var allowed = canAccessCertificates(u);
+      document.documentElement.classList.toggle('albayan-no-certificates', !allowed);
+      if (!allowed && document.head && !document.getElementById('albayan-cert-rbac-style')) {
+        var st = document.createElement('style');
+        st.id = 'albayan-cert-rbac-style';
+        st.textContent =
+          'html.albayan-no-certificates #certificatesMenuLink,' +
+          'html.albayan-no-certificates #linkCertificates,' +
+          'html.albayan-no-certificates a[href*="certificates.html"],' +
+          'html.albayan-no-certificates a[href="/certificates"]{display:none !important;}';
+        document.head.appendChild(st);
+      }
+    }
+
     function normalizeEntityUid(val) {
       if (val === undefined || val === null || val === '') return '';
       return String(val).replace(/^users_/i, '').trim();
@@ -986,7 +1013,30 @@
       var canAnalytics = hasPermission('analytics', u);
       var canCv = hasPermission('student_cv', u);
       var canUsers = hasPermission('users', u);
+      var canCerts = canAccessCertificates(u);
       var canManageC = canManageCircles(u);
+
+      syncPreRenderCertificateClass(u);
+
+      // Certificates Studio links (Sidebar + More Page + Cards) — hidden for teachers
+      var certSelectors = '#certificatesMenuLink, #linkCertificates, a[href*="certificates.html"], a[href="/certificates"]';
+      var certLinks = document.querySelectorAll(certSelectors);
+      for (var cIdx = 0; cIdx < certLinks.length; cIdx++) {
+        setElVisible(certLinks[cIdx], canCerts);
+      }
+
+      var featuredGrid = document.querySelector('.more-featured-grid');
+      if (featuredGrid) {
+        var certCard = document.getElementById('linkCertificates');
+        var usersCard = document.getElementById('linkUsers');
+        var visibleCount = (certCard && canCerts ? 1 : 0) + (usersCard && canUsers ? 1 : 0);
+        setElVisible(featuredGrid, visibleCount > 0, 'grid');
+        if (visibleCount === 1) {
+          featuredGrid.style.gridTemplateColumns = '1fr';
+        } else if (visibleCount > 1) {
+          featuredGrid.style.removeProperty('grid-template-columns');
+        }
+      }
 
       // Student CV links (Sidebar + Bottom Nav + Mobile Nav)
       var cvSelectors = '#studentCvMenuLink, #mobileNavStudentCv, a[href*="student_cv"], a[href*="/student-cv"]';
@@ -1065,6 +1115,8 @@
         denied = !hasPermission('analytics', u);
       } else if (path.indexOf('users.html') !== -1 || path.endsWith('/users')) {
         denied = !hasPermission('users', u);
+      } else if (path.indexOf('certificates.html') !== -1 || path.endsWith('/certificates')) {
+        denied = !canAccessCertificates(u);
       } else if ((path.indexOf('circles.html') !== -1 || path.endsWith('/circles') || path.indexOf('roster.html') !== -1 || path.endsWith('/roster')) && !hasPermission('circles', u)) {
         denied = true;
       }
@@ -1177,6 +1229,7 @@
       isAdminUser: isAdminUser,
       canManageCircles: canManageCircles,
       canManageRecordSystem: canManageRecordSystem,
+      canAccessCertificates: canAccessCertificates,
       filterCirclesForUser: filterCirclesForUser,
       hasPermission: hasPermission,
       applyNavPermissions: applyNavPermissions,
@@ -1184,7 +1237,8 @@
       refreshFromCloud: refreshFromCloud
     };
 
-    // Enforce immediately before page content flashes
+    // Hide certificate links immediately in <head> & enforce access before page content flashes
+    syncPreRenderCertificateClass();
     enforcePageAccess();
 
     if (typeof document !== 'undefined') {

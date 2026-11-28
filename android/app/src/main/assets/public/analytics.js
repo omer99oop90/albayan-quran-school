@@ -331,6 +331,7 @@ function closeTopAnalyticsModal() {
 }
 
 const AN_FULLSCREEN_CARD_SELECTOR = ".unified-kpi-card, .circles-hero-card, .grade-comparison-card, .chart-card, .analytics-card, .honor-board-card, .grades-dist-card, .exam-smart-insights-card, .exams-kpi-subgrid";
+let lastFullscreenOpenMs = 0;
 
 function openAnalyticsCardFullscreen(cardEl) {
   if (!cardEl) return false;
@@ -338,6 +339,13 @@ function openAnalyticsCardFullscreen(cardEl) {
   const body = document.getElementById("anFullscreenBody");
   const titleEl = document.getElementById("anFullscreenTitle");
   if (!modal || !body) return false;
+
+  // Prevent double invocation when both touchend & dblclick fire
+  const now = Date.now();
+  if (modal.style.display === "flex" || (now - lastFullscreenOpenMs) < 350) {
+    return false;
+  }
+  lastFullscreenOpenMs = now;
 
   const heading = cardEl.querySelector("h2, h3")
     || (cardEl.parentNode && cardEl.parentNode.querySelector ? cardEl.parentNode.querySelector(".unified-kpi-section-title") : null);
@@ -357,6 +365,14 @@ function openAnalyticsCardFullscreen(cardEl) {
   if (origSelect && clonedSelect) {
     clonedSelect.value = origSelect.value;
     clonedSelect.disabled = true;
+  }
+
+  // Enlarge SVG charts cleanly inside true fullscreen mode
+  if (typeof clone.querySelectorAll === "function") {
+    clone.querySelectorAll("svg.an-svg-chart, svg.an-grouped-bar-svg").forEach(svg => {
+      svg.setAttribute("preserveAspectRatio", "xMidYMid meet");
+      svg.classList.add("an-fs-svg");
+    });
   }
 
   body.innerHTML = "";
@@ -381,7 +397,7 @@ function closeAnalyticsCardFullscreen(event) {
 }
 
 function initAnalyticsDoubleTapFullscreen() {
-  const interactiveIgnore = "button, select, input, textarea, option, a, .hero-seg-tab, .close-modal-btn, .an-page-btn, .header-more-item";
+  const interactiveIgnore = "button, select, input, textarea, option, a, .hero-seg-tab, .close-modal-btn, .an-page-btn, .header-more-item, .hero-segmented-control, .comparison-metric-select";
   const findTargetCard = (target) => {
     if (!target || typeof target.closest !== "function") return null;
     if (target.closest(interactiveIgnore)) return null;
@@ -389,12 +405,14 @@ function initAnalyticsDoubleTapFullscreen() {
     return target.closest(AN_FULLSCREEN_CARD_SELECTOR);
   };
 
+  let lastTouchTriggeredMs = 0;
   document.addEventListener("dblclick", (e) => {
+    if ((Date.now() - lastTouchTriggeredMs) < 450) return;
     const card = findTargetCard(e.target);
     if (card) openAnalyticsCardFullscreen(card);
   });
 
-  // Reliable double-tap support on mobile touch WebViews
+  // Reliable double-tap support on mobile Android WebView touchscreens
   let lastTapTime = 0;
   let lastTapCard = null;
   let touchStartX = 0;
@@ -409,7 +427,7 @@ function initAnalyticsDoubleTapFullscreen() {
     if (!e.changedTouches || e.changedTouches.length !== 1) return;
     const dx = Math.abs(e.changedTouches[0].clientX - touchStartX);
     const dy = Math.abs(e.changedTouches[0].clientY - touchStartY);
-    if (dx > 24 || dy > 24) return;
+    if (dx > 28 || dy > 28) return;
     const card = findTargetCard(e.target);
     if (!card) {
       lastTapCard = null;
@@ -417,9 +435,10 @@ function initAnalyticsDoubleTapFullscreen() {
       return;
     }
     const now = Date.now();
-    if (lastTapCard === card && (now - lastTapTime) <= 340) {
+    if (lastTapCard === card && (now - lastTapTime) <= 380) {
       lastTapCard = null;
       lastTapTime = 0;
+      lastTouchTriggeredMs = now;
       if (typeof e.preventDefault === "function") e.preventDefault();
       openAnalyticsCardFullscreen(card);
     } else {
@@ -433,6 +452,18 @@ function initAnalyticsDoubleTapFullscreen() {
     fsBody.addEventListener("dblclick", (e) => {
       if (e.target && typeof e.target.closest === "function" && e.target.closest("button, select, input")) return;
       closeAnalyticsCardFullscreen();
+    });
+    let fsTapTime = 0;
+    fsBody.addEventListener("touchend", (e) => {
+      if (e.target && typeof e.target.closest === "function" && e.target.closest("button, select, input")) return;
+      const now = Date.now();
+      if ((now - fsTapTime) <= 380) {
+        fsTapTime = 0;
+        if (typeof e.preventDefault === "function") e.preventDefault();
+        closeAnalyticsCardFullscreen();
+      } else {
+        fsTapTime = now;
+      }
     });
   }
 }
@@ -2368,8 +2399,6 @@ function buildTopRoundedBarPath(x, y, w, h, r) {
 
 function renderGradeBreakdowns(memoBreakdown, revBreakdown, summary = null) {
   const wrap = document.getElementById("gradeComparisonChartWrap");
-  const totalTextEl = document.getElementById("gradeCompTotalText");
-  const topRevTextEl = document.getElementById("gradeCompTopRevText");
 
   const gradesOrder = [
     { key: "ممتاز", label: "ممتاز" },
@@ -2379,36 +2408,6 @@ function renderGradeBreakdowns(memoBreakdown, revBreakdown, summary = null) {
     { key: "يحتاج متابعة", label: "متابعة" },
     { key: "غير محدد", label: "غير محدد" }
   ];
-
-  // Compute total students count accurately from summary or breakdown sum
-  let totalStudentsCount = summary && summary.total_students != null ? Math.round(Number(summary.total_students) || 0) : 0;
-  if (!totalStudentsCount && memoBreakdown) {
-    totalStudentsCount = gradesOrder.reduce((acc, g) => acc + ((memoBreakdown[g.key] && memoBreakdown[g.key].count) || 0), 0);
-  }
-  if (totalTextEl) {
-    totalTextEl.textContent = `إجمالي الطلاب: ${formatArabicStudentsTotal(totalStudentsCount)}`;
-  }
-
-  // Find highest revision grade (prefer non-"غير محدد" grades when recorded)
-  let topRev = { label: "غير محدد", count: 0, percent: 0 };
-  if (revBreakdown) {
-    const rankedCandidates = gradesOrder
-      .filter(g => g.key !== "غير محدد")
-      .map(g => ({
-        label: g.label,
-        count: (revBreakdown[g.key] && Number(revBreakdown[g.key].count)) || 0,
-        percent: (revBreakdown[g.key] && Number(revBreakdown[g.key].percent)) || 0
-      }));
-    const bestRecorded = rankedCandidates.sort((a, b) => b.count - a.count || b.percent - a.percent)[0];
-    if (bestRecorded && bestRecorded.count > 0) {
-      topRev = bestRecorded;
-    } else if (revBreakdown["غير محدد"] && revBreakdown["غير محدد"].count > 0) {
-      topRev = { label: "غير محدد", count: revBreakdown["غير محدد"].count, percent: revBreakdown["غير محدد"].percent || 0 };
-    }
-  }
-  if (topRevTextEl) {
-    topRevTextEl.textContent = `أعلى تقدير في المراجعة: ${topRev.label} (${topRev.percent}%)`;
-  }
 
   if (!wrap) return;
   if (!memoBreakdown && !revBreakdown) {
