@@ -261,10 +261,11 @@
     }
 
     /* Enhanced Desktop Scrollbar for Roster */
-    .roster-section {
+    .roster-section,
+    html[data-theme="dark"] body.roster-page .roster-section {
       position: relative;
-      flex: 1 1 0%;
-      min-height: 0;
+      flex: 0 1 auto !important;
+      min-height: 0 !important;
       display: flex;
       flex-direction: column;
       width: 100%;
@@ -273,13 +274,16 @@
       box-sizing: border-box;
       border: none !important;
       border-radius: 0 !important;
+      padding: 0 !important;
+      background: transparent !important;
     }
 
     .table-scroll-container {
       position: relative;
-      flex: 1 1 0% !important;
+      flex: 0 1 auto !important;
       min-height: 0 !important;
-      height: 100%;
+      height: auto !important;
+      max-height: 100% !important;
       background: var(--card-bg, #ffffff);
       border-radius: 16px;
       border: 1px solid var(--line, #e2e8f0);
@@ -288,7 +292,7 @@
       box-sizing: border-box;
       overflow-x: auto !important;
       overflow-y: auto !important;
-      max-height: 100% !important;
+      padding-bottom: 4px;
       margin-bottom: 0 !important;
       scrollbar-width: thin;
       scrollbar-color: #94a3b8 rgba(0, 0, 0, 0.05);
@@ -296,28 +300,44 @@
       touch-action: pan-x pan-y;
     }
 
+    button.table-zoom-reset-pill,
     .table-zoom-reset-pill {
       position: absolute;
-      bottom: 14px;
+      bottom: 18px;
       inset-inline-end: 14px;
       z-index: 25;
       display: none;
       align-items: center;
-      gap: 6px;
-      height: 30px;
-      padding: 0 11px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.94);
-      border: 1px solid var(--line, #cbd5e1);
-      color: var(--text, #1e293b);
-      font-size: 12px;
-      font-weight: 800;
+      justify-content: center;
+      gap: 7px;
+      width: auto !important;
+      min-width: 0 !important;
+      height: 36px !important;
+      min-height: 36px !important;
+      padding: 0 14px !important;
+      border-radius: 9999px !important;
+      background: #ffffff !important;
+      background-image: none !important;
+      border: 1.5px solid #cbd5e1 !important;
+      color: #0f172a !important;
+      font-size: 13.5px !important;
+      font-weight: 800 !important;
+      line-height: 1 !important;
       font-family: inherit;
       cursor: pointer;
       box-shadow: none !important;
       user-select: none;
       -webkit-user-select: none;
-      transition: transform 0.14s ease, background-color 0.16s ease;
+      transition: transform 0.14s ease, background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    button.table-zoom-reset-pill:hover,
+    .table-zoom-reset-pill:hover {
+      background: #f1f5f9 !important;
+      background-image: none !important;
+      border-color: #94a3b8 !important;
+      color: #0f172a !important;
+      transform: none;
     }
 
     .table-zoom-reset-pill.visible {
@@ -328,10 +348,143 @@
       transform: scale(0.95);
     }
 
+    .table-zoom-reset-icon {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    html[data-theme="dark"] button.table-zoom-reset-pill,
     html[data-theme="dark"] .table-zoom-reset-pill {
-      background: rgba(15, 23, 42, 0.94);
+      background: #1e293b !important;
+      background-image: none !important;
+      border-color: #475569 !important;
+      color: #f8fafc !important;
+    }
+
+    html[data-theme="dark"] button.table-zoom-reset-pill:hover,
+    html[data-theme="dark"] .table-zoom-reset-pill:hover {
+      background: #334155 !important;
+      border-color: #64748b !important;
+      color: #ffffff !important;
+    }
+
+    .roster-summary-bar {
+      flex-shrink: 0;
+      margin-top: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      background: #f8fafc;
+      border: 1px solid var(--line, #e2e8f0);
+      border-radius: 14px;
+      box-shadow: none !important;
+      width: 100%;
+      box-sizing: border-box;
+      flex-wrap: wrap;
+    }
+
+    .roster-summary-stats {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .roster-summary-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      border-radius: 10px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: #475569;
+      white-space: nowrap;
+      box-shadow: none !important;
+    }
+
+    .roster-summary-chip strong {
+      color: #0f172a;
+      font-weight: 800;
+    }
+
+    .roster-summary-chip.is-accent strong {
+      color: #2563eb;
+    }
+
+    button.roster-summary-add-btn {
+      width: auto !important;
+      min-width: 0 !important;
+      height: 32px !important;
+      min-height: 32px !important;
+      padding: 0 12px !important;
+      border-radius: 10px !important;
+      background: #eff6ff !important;
+      background-image: none !important;
+      border: 1px solid #bfdbfe !important;
+      color: #1d4ed8 !important;
+      font-size: 12.5px !important;
+      font-weight: 800 !important;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+      flex-shrink: 0;
+      box-shadow: none !important;
+      transition: background-color 0.16s ease, border-color 0.16s ease;
+    }
+
+    button.roster-summary-add-btn:hover {
+      background: #dbeafe !important;
+      background-image: none !important;
+      border-color: #93c5fd !important;
+      color: #1e40af !important;
+      transform: none;
+    }
+
+    button.roster-summary-add-btn svg,
+    button.roster-summary-add-btn i {
+      width: 14px;
+      height: 14px;
+      margin: 0 !important;
+    }
+
+    html[data-theme="dark"] .roster-summary-bar {
+      background: #1e293b;
       border-color: #334155;
-      color: #f1f5f9;
+    }
+
+    html[data-theme="dark"] .roster-summary-chip {
+      background: #0f172a;
+      border-color: #334155;
+      color: #94a3b8;
+    }
+
+    html[data-theme="dark"] .roster-summary-chip strong {
+      color: #f8fafc;
+    }
+
+    html[data-theme="dark"] .roster-summary-chip.is-accent strong {
+      color: #60a5fa;
+    }
+
+    html[data-theme="dark"] button.roster-summary-add-btn {
+      background: rgba(37, 99, 235, 0.16) !important;
+      border-color: rgba(96, 165, 250, 0.35) !important;
+      color: #93c5fd !important;
+    }
+
+    html[data-theme="dark"] button.roster-summary-add-btn:hover {
+      background: rgba(37, 99, 235, 0.25) !important;
+      color: #bfdbfe !important;
     }
 
     .table-scroll-container::-webkit-scrollbar {
@@ -592,12 +745,47 @@
       }
 
       .table-scroll-container {
-        flex: 1 1 0% !important;
+        flex: 0 1 auto !important;
         min-height: 0 !important;
-        height: 100% !important;
+        height: auto !important;
         max-height: 100% !important;
         border-radius: 14px !important;
+        padding-bottom: 4px !important;
         margin-bottom: 0 !important;
+      }
+
+      button.table-zoom-reset-pill,
+      .table-zoom-reset-pill {
+        bottom: 16px;
+        inset-inline-end: 12px;
+        height: 34px !important;
+        min-height: 34px !important;
+        padding: 0 13px !important;
+        font-size: 13px !important;
+      }
+
+      .roster-summary-bar {
+        margin-top: 8px;
+        padding: 7px 9px;
+        gap: 6px;
+        border-radius: 12px;
+      }
+
+      .roster-summary-stats {
+        gap: 6px;
+      }
+
+      .roster-summary-chip {
+        padding: 3px 8px;
+        font-size: 11.5px;
+        border-radius: 8px;
+      }
+
+      button.roster-summary-add-btn {
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 0 10px !important;
+        font-size: 11.5px !important;
       }
     }
 
@@ -755,9 +943,25 @@
           </div>
           <button type="button" id="tableZoomResetPill" class="table-zoom-reset-pill" onclick="resetRosterTableZoom()" title="إعادة ضبط التكبير إلى 100%" aria-label="إعادة ضبط التكبير">
             <span id="tableZoomPercentText">100%</span>
-            <span aria-hidden="true">↺</span>
+            <svg class="table-zoom-reset-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+              <path d="M3 3v5h5"></path>
+            </svg>
           </button>
         </section>
+
+        <div id="rosterSummaryBar" class="roster-summary-bar" aria-label="ملخص الحلقة">
+          <div class="roster-summary-stats">
+            <span class="roster-summary-chip">الطلاب: <strong id="summaryStudentsCount">0</strong></span>
+            <span class="roster-summary-chip">أوجه الحفظ: <strong id="summaryMemoPages">0</strong></span>
+            <span class="roster-summary-chip">أوجه السرد: <strong id="summarySardPages">0</strong></span>
+            <span class="roster-summary-chip is-accent">المتوسط: <strong id="summaryAvgPercentage">0%</strong></span>
+          </div>
+          <button type="button" id="rosterSummaryAddBtn" class="roster-summary-add-btn" onclick="openQuickAddStudentModal()">
+            <i data-lucide="user-plus"></i>
+            <span>إضافة طالب</span>
+          </button>
+        </div>
       </div>
     </main>
   </div>

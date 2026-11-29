@@ -337,6 +337,7 @@ document.addEventListener("DOMContentLoaded", () => {
       populateCircleSelect(circlesList);
     }
   } catch (e) {}
+  syncRosterSwipeBackGuard();
 
   // 0ms Instant render of period-isolated cached students if available
   if (activeCircleId && window.AlbayanStateStore && typeof window.AlbayanStateStore.getRoster === 'function') {
@@ -697,6 +698,20 @@ function validateActiveCircleAccess(allowedList) {
   return true;
 }
 
+function syncRosterSwipeBackGuard() {
+  const canAccessCircles = !window.AlbayanPermissions || typeof window.AlbayanPermissions.canAccessCirclesPage !== "function"
+    ? true
+    : window.AlbayanPermissions.canAccessCirclesPage(currentUserData);
+  window._rosterSwipeBackRestricted = !canAccessCircles;
+  if (!canAccessCircles && window.history && typeof window.history.pushState === "function") {
+    if (!window.history.state || !window.history.state.albayanRosterGuard) {
+      try {
+        window.history.pushState({ albayanRosterGuard: true }, "", window.location.href);
+      } catch (e) {}
+    }
+  }
+}
+
 async function checkAuth() {
   try {
     const cached = localStorage.getItem("albayan_logged_user");
@@ -730,6 +745,7 @@ async function checkAuth() {
     window.AlbayanPermissions.applyNavPermissions(currentUserData);
     if (!window.AlbayanPermissions.enforcePageAccess(currentUserData)) return false;
   }
+  syncRosterSwipeBackGuard();
 
   const userElem = document.getElementById("loggedUsername");
   const roleElem = document.getElementById("loggedRole");
@@ -840,6 +856,7 @@ async function loadCirclesDropdown(forceRemote = false) {
 
     updateActiveCircleTitle();
   }
+  syncRosterSwipeBackGuard();
 }
 
 function populateCircleSelect(circles) {
@@ -1012,9 +1029,16 @@ function renderEmptyState(msg) {
     </tr>
   `;
   safeCreateIcons();
+  updateRosterSummaryBar([]);
 }
 
-function generateRosterRowHTML(s, idx, isYearly) {
+function parseRosterMark(val) {
+  if (val === undefined || val === null || val === "" || val === "-" || val === 0 || val === "0") return "";
+  const p = parseFloat(val);
+  return isNaN(p) || p <= 0 ? "" : p;
+}
+
+function computeStudentRowMetrics(s) {
   const memoMark = (s.memo_grade !== undefined && s.memo_grade !== null && s.memo_grade !== "" && s.memo_grade !== "غير محدد" && parseFloat(s.memo_grade) > 0) ? parseFloat(s.memo_grade) : "";
   const revMark = (s.rev_grade !== undefined && s.rev_grade !== null && s.rev_grade !== "" && s.rev_grade !== "غير محدد" && parseFloat(s.rev_grade) > 0) ? parseFloat(s.rev_grade) : "";
   const sardPages = (s.sard_pages !== undefined && s.sard_pages !== null && parseFloat(s.sard_pages) > 0) ? parseFloat(s.sard_pages) : 0;
@@ -1022,16 +1046,10 @@ function generateRosterRowHTML(s, idx, isYearly) {
   const attendanceMark = Math.max(0, 30 - (absentDays * 0.5));
   const activityMark = (s.activity_mark !== undefined && s.activity_mark !== null && s.activity_mark !== "" && parseFloat(s.activity_mark) > 0) ? parseFloat(s.activity_mark) : "";
 
-  function parseMark(val) {
-    if (val === undefined || val === null || val === "" || val === "-" || val === 0 || val === "0") return "";
-    const p = parseFloat(val);
-    return isNaN(p) || p <= 0 ? "" : p;
-  }
-
-  const fiqh = parseMark(s.fiqh);
-  const tafsir = parseMark(s.tafsir);
-  const adhkar = parseMark(s.adhkar);
-  const seerah = parseMark(s.seerah);
+  const fiqh = parseRosterMark(s.fiqh);
+  const tafsir = parseRosterMark(s.tafsir);
+  const adhkar = parseRosterMark(s.adhkar);
+  const seerah = parseRosterMark(s.seerah);
 
   let totalScore = 0;
   if (memoMark !== "") totalScore += parseFloat(memoMark);
@@ -1046,15 +1064,85 @@ function generateRosterRowHTML(s, idx, isYearly) {
   totalScore = Math.round(totalScore * 10) / 10;
   const percentage = Math.round((totalScore / 200) * 1000) / 10;
 
-  let pctBadgeStyle = "background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe;";
-  if (percentage >= 90) pctBadgeStyle = "background:#f0fdf4; color:#166534; border:1px solid #bbf7d0;";
-  else if (percentage >= 50) pctBadgeStyle = "background:#fffbeb; color:#b45309; border:1px solid #fde68a;";
-  else pctBadgeStyle = "background:#fff1f2; color:#e11d48; border:1px solid #fecdd3;";
-
   const fromSurah = s.from_surah || "";
   const fromAyah = s.from_ayah || 0;
   const toSurah = s.to_surah || "";
   const toAyah = s.to_ayah || 0;
+  const memoPages = (s.memo_pages !== undefined && s.memo_pages !== null && s.memo_pages > 0)
+    ? parseFloat(s.memo_pages)
+    : ((fromSurah && toSurah) ? calcClientQuranPages(fromSurah, fromAyah, toSurah, toAyah) : 0);
+
+  return {
+    memoMark,
+    revMark,
+    sardPages,
+    absentDays,
+    attendanceMark,
+    activityMark,
+    fiqh,
+    tafsir,
+    adhkar,
+    seerah,
+    totalScore,
+    percentage,
+    fromSurah,
+    fromAyah,
+    toSurah,
+    toAyah,
+    memoPages
+  };
+}
+
+function updateRosterSummaryBar(list, isYearlyOverride = null) {
+  const countEl = document.getElementById("summaryStudentsCount");
+  const memoEl = document.getElementById("summaryMemoPages");
+  const sardEl = document.getElementById("summarySardPages");
+  const avgEl = document.getElementById("summaryAvgPercentage");
+  const addBtn = document.getElementById("rosterSummaryAddBtn");
+  if (!countEl || !memoEl || !sardEl || !avgEl) return;
+
+  const students = Array.isArray(list) ? list : [];
+  let totalMemoPages = 0;
+  let totalSardPages = 0;
+  let totalPct = 0;
+
+  students.forEach(s => {
+    const m = computeStudentRowMetrics(s);
+    totalMemoPages += Number(m.memoPages) || 0;
+    totalSardPages += Number(m.sardPages) || 0;
+    totalPct += Number(m.percentage) || 0;
+  });
+
+  const round1 = (val) => Math.round(val * 10) / 10;
+  const avgPct = students.length > 0 ? round1(totalPct / students.length) : 0;
+
+  countEl.textContent = formatArabicStudentsCount(students.length);
+  memoEl.textContent = `${round1(totalMemoPages)}`;
+  sardEl.textContent = `${round1(totalSardPages)}`;
+  avgEl.textContent = `${avgPct}%`;
+
+  if (addBtn) {
+    let isYearly = isYearlyOverride;
+    if (isYearly === null) {
+      const p = getPeriodFilterPayload();
+      isYearly = (p.month === "سجل نهاية السنة" || p.month === "نهاية السنة" || p.month === "المحصلة السنوية");
+    }
+    addBtn.style.display = isYearly ? "none" : "inline-flex";
+  }
+}
+
+function generateRosterRowHTML(s, idx, isYearly) {
+  const m = computeStudentRowMetrics(s);
+  const {
+    memoMark, revMark, sardPages, absentDays, attendanceMark, activityMark,
+    fiqh, tafsir, adhkar, seerah, totalScore, percentage,
+    fromSurah, fromAyah, toSurah, toAyah, memoPages
+  } = m;
+
+  let pctBadgeStyle = "background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe;";
+  if (percentage >= 90) pctBadgeStyle = "background:#f0fdf4; color:#166534; border:1px solid #bbf7d0;";
+  else if (percentage >= 50) pctBadgeStyle = "background:#fffbeb; color:#b45309; border:1px solid #fde68a;";
+  else pctBadgeStyle = "background:#fff1f2; color:#e11d48; border:1px solid #fecdd3;";
 
   const revFromSurah = s.rev_from_surah || "";
   const revFromAyah = s.rev_from_ayah || 0;
@@ -1062,10 +1150,6 @@ function generateRosterRowHTML(s, idx, isYearly) {
   const revToAyah = s.rev_to_ayah || 0;
 
   const onCellClick = (fnStr) => isYearly ? `showYearlyRecordNotice()` : fnStr;
-
-  const memoPages = (s.memo_pages !== undefined && s.memo_pages !== null && s.memo_pages > 0)
-    ? s.memo_pages
-    : ((fromSurah && toSurah) ? calcClientQuranPages(fromSurah, fromAyah, toSurah, toAyah) : 0);
 
   const formatSurahRange = (fs, fa, ts, ta) => {
     const fromAyahTxt = Number(fa) > 0 ? ` (${fa})` : '';
@@ -1206,6 +1290,7 @@ function patchRosterRow(s, force = false) {
       safeCreateIcons();
     }
   }
+  updateRosterSummaryBar(cachedStudents, isYearly);
 }
 window.patchRosterRow = patchRosterRow;
 
@@ -1222,6 +1307,7 @@ function deleteRosterRow(studentId) {
       const idxCell = r.querySelector('td[data-field="index"]');
       if (idxCell) idxCell.textContent = (i + 1);
     });
+    updateRosterSummaryBar(cachedStudents);
   }, 250);
 }
 window.deleteRosterRow = deleteRosterRow;
@@ -1271,12 +1357,14 @@ function renderStudentsRows(list) {
       const idxCell = r.querySelector('td[data-field="index"]');
       if (idxCell) idxCell.textContent = (i + 1);
     });
+    updateRosterSummaryBar(list, isYearly);
     return;
   }
 
   // Initial full render
   tbody.innerHTML = list.map((s, idx) => generateRosterRowHTML(s, idx, isYearly)).join("");
   safeCreateIcons();
+  updateRosterSummaryBar(list, isYearly);
 }
 
 function escapeHtml(str) {
@@ -3068,6 +3156,7 @@ window.addEventListener("albayan:cloud_updated", handleRosterSyncRefresh);
 window.addEventListener("albayan:permissions-updated", (e) => {
   if (e && e.detail) {
     currentUserData = e.detail;
+    syncRosterSwipeBackGuard();
     if (typeof loadCirclesDropdown === "function") {
       loadCirclesDropdown(false).then(() => {
         if (activeCircleId && typeof loadStudents === "function") loadStudents().catch(() => {});

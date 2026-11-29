@@ -560,17 +560,24 @@
       // B. In circles.html, check if circle roster section is visible
       var rosterSection = document.getElementById('circleRosterSection');
       if (rosterSection && rosterSection.style.display !== 'none' && rosterSection.style.display !== '') {
-        var isSingleTeacher = window.currentUserData && 
-                              (window.currentUserData.role === 'teacher' || window.currentUserData.role === 'معلم') && 
-                              window.currentUserData.teacher_circles_count === 1;
-        if (!isSingleTeacher && typeof window.closeCircleRoster === 'function') {
+        var canCirclesAccess = !window.AlbayanPermissions || typeof window.AlbayanPermissions.canAccessCirclesPage !== 'function'
+          ? true
+          : window.AlbayanPermissions.canAccessCirclesPage();
+        if (!canCirclesAccess) {
+          if (typeof window.albayanShowCirclesAccessDenied === 'function') {
+            window.albayanShowCirclesAccessDenied();
+          }
+          return 'BLOCKED';
+        }
+        if (typeof window.closeCircleRoster === 'function') {
           window.closeCircleRoster();
           return true;
         }
       }
 
-      // C. Sub-pages back navigation to previous page or circles.html
-      var path = (window.location.pathname || '').toLowerCase();
+      // C. Sub-pages back navigation to previous page or allowed fallback
+      var path = (window.location.pathname || window.location.href || '').toLowerCase();
+      var isRosterPage = path.indexOf('roster.html') !== -1 || path.endsWith('/roster');
       var isRoot = path.endsWith('circles.html') ||
                    path.endsWith('login.html') ||
                    path.endsWith('/public/index.html') ||
@@ -579,11 +586,36 @@
                    path === '';
 
       if (!isRoot) {
-        if (window.history.length > 1) {
+        var canOpenCircles = !window.AlbayanPermissions || typeof window.AlbayanPermissions.canAccessCirclesPage !== 'function'
+          ? true
+          : window.AlbayanPermissions.canAccessCirclesPage();
+
+        if (isRosterPage) {
+          if (!canOpenCircles) {
+            if (typeof window.albayanShowCirclesAccessDenied === 'function') {
+              window.albayanShowCirclesAccessDenied();
+            }
+            return 'BLOCKED';
+          }
+          var rosterRef = (document.referrer || '').toLowerCase();
+          if (window.history.length > 1 && rosterRef.indexOf('login') === -1) {
+            window.history.back();
+            return true;
+          }
+          window.location.href = 'circles.html';
+          return true;
+        }
+
+        var prevRef = (document.referrer || '').toLowerCase();
+        var prevIsCircles = prevRef.indexOf('circles.html') !== -1 || /\/circles(\?|$)/.test(prevRef);
+        if (window.history.length > 1 && !(prevIsCircles && !canOpenCircles)) {
           window.history.back();
           return true;
         } else {
-          window.location.href = 'circles.html';
+          var fallbackPage = (window.AlbayanPermissions && typeof window.AlbayanPermissions.getFallbackPage === 'function')
+            ? window.AlbayanPermissions.getFallbackPage()
+            : (canOpenCircles ? 'circles.html' : 'more.html');
+          window.location.href = fallbackPage;
           return true;
         }
       }
@@ -596,10 +628,38 @@
     }
   };
 
+  window.albayanShowCirclesAccessDenied = function() {
+    var msg = 'عذراً، لا تملك صلاحية الوصول إلى صفحة الحلقات.';
+    if (typeof window.showNotice === 'function') {
+      try {
+        window.showNotice(msg, false);
+        return;
+      } catch (e) {}
+    }
+    try {
+      var id = 'albayanPermissionToast';
+      var toast = document.getElementById(id);
+      if (!toast) {
+        toast = document.createElement('div');
+        toast.id = id;
+        toast.setAttribute('role', 'alert');
+        toast.style.cssText = 'position:fixed;top:calc(16px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);z-index:999999;background:#fef2f2;color:#991b1b;border:1.5px solid #fca5a5;box-shadow:none !important;padding:11px 18px;border-radius:12px;font-size:13.5px;font-weight:800;font-family:inherit;max-width:calc(100vw - 32px);text-align:center;';
+        document.body.appendChild(toast);
+      }
+      toast.textContent = msg;
+      toast.style.display = 'block';
+      clearTimeout(toast._hideTimer);
+      toast._hideTimer = setTimeout(function() {
+        toast.style.display = 'none';
+      }, 3200);
+    } catch (err) {}
+  };
+
   // Cordova / Capacitor hardware back button & mobile edge-swipe gesture (popstate) listener
   if (typeof document !== 'undefined') {
     document.addEventListener('backbutton', function(e) {
-      if (window.albayanHandleBack && window.albayanHandleBack(false)) {
+      var handled = window.albayanHandleBack ? window.albayanHandleBack(false) : false;
+      if (handled) {
         if (e && typeof e.preventDefault === 'function') e.preventDefault();
         if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
       }
@@ -610,6 +670,19 @@
       window._albayanOverlayHistoryPushed = false;
       if (window.albayanHasOpenOverlay && window.albayanHasOpenOverlay()) {
         window.albayanHandleBack(true);
+        return;
+      }
+      var curPath = (window.location.pathname || window.location.href || '').toLowerCase();
+      var onRoster = curPath.indexOf('roster.html') !== -1 || curPath.endsWith('/roster');
+      if (onRoster && window.AlbayanPermissions && typeof window.AlbayanPermissions.canAccessCirclesPage === 'function') {
+        if (!window.AlbayanPermissions.canAccessCirclesPage() && !(e && e.state && e.state.albayanRosterGuard)) {
+          try {
+            window.history.pushState({ albayanRosterGuard: true }, '', window.location.href);
+          } catch (err) {}
+          if (typeof window.albayanShowCirclesAccessDenied === 'function') {
+            window.albayanShowCirclesAccessDenied();
+          }
+        }
       }
     });
   }
@@ -1468,6 +1541,41 @@
       } catch (e) {}
     }
 
+    function isSingleCircleTeacher(userObj) {
+      var u = userObj || getCurrentUser();
+      if (!u || u.role === 'student') return false;
+      var roleStr = String(u.role || '').trim().toLowerCase();
+      if (roleStr !== 'teacher' && roleStr !== 'معلم') return false;
+      if (isAdminUser(u) || hasPermission('all_circles', u)) return false;
+      if (Number(u.teacher_circles_count) === 1) return true;
+      try {
+        var navCache = sessionStorage.getItem('albayan_teacher_circle_nav') || sessionStorage.getItem('albayan_teacher_single_circle');
+        if (navCache) {
+          var parsedNav = JSON.parse(navCache);
+          if (parsedNav && (parsedNav.type === 'single' || parsedNav.id)) return true;
+          if (parsedNav && parsedNav.type === 'multiple') return false;
+        }
+      } catch (e) {}
+      try {
+        var rawCircles = (window.CirclesService && typeof window.CirclesService.getCachedCircles === 'function')
+          ? window.CirclesService.getCachedCircles()
+          : JSON.parse(localStorage.getItem('albayan_cached_circles') || localStorage.getItem('cached_circles_list') || '[]');
+        if (Array.isArray(rawCircles) && rawCircles.length > 0) {
+          var scoped = filterCirclesForUser(rawCircles, u);
+          if (scoped.length === 1) return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+
+    function canAccessCirclesPage(userObj) {
+      var u = userObj || getCurrentUser();
+      if (!u || u.role === 'student') return false;
+      if (!hasPermission('circles', u)) return false;
+      if (isSingleCircleTeacher(u)) return false;
+      return true;
+    }
+
     window.AlbayanPermissions = {
       parsePermissions: parsePermissions,
       getCurrentUser: getCurrentUser,
@@ -1475,6 +1583,9 @@
       canManageCircles: canManageCircles,
       canManageRecordSystem: canManageRecordSystem,
       canAccessCertificates: canAccessCertificates,
+      canAccessCirclesPage: canAccessCirclesPage,
+      isSingleCircleTeacher: isSingleCircleTeacher,
+      getFallbackPage: getFallbackPage,
       filterCirclesForUser: filterCirclesForUser,
       hasPermission: hasPermission,
       applyNavPermissions: applyNavPermissions,

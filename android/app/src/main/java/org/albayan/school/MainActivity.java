@@ -25,10 +25,16 @@ public class MainActivity extends BridgeActivity {
                         "(function() {" +
                         "  try {" +
                         "    if (typeof window.albayanHandleBack === 'function') {" +
-                        "      return window.albayanHandleBack() ? 'HANDLED' : 'ROOT';" +
+                        "      var res = window.albayanHandleBack();" +
+                        "      if (res === 'BLOCKED') return 'BLOCKED';" +
+                        "      return res ? 'HANDLED' : 'ROOT';" +
                         "    }" +
                         "    var p = (window.location.pathname || '').toLowerCase();" +
                         "    if (!p.endsWith('circles.html') && !p.endsWith('login.html') && !p.endsWith('/') && p.length > 1) {" +
+                        "      if (p.indexOf('roster.html') !== -1 && window.AlbayanPermissions && typeof window.AlbayanPermissions.canAccessCirclesPage === 'function' && !window.AlbayanPermissions.canAccessCirclesPage()) {" +
+                        "        if (typeof window.albayanShowCirclesAccessDenied === 'function') window.albayanShowCirclesAccessDenied();" +
+                        "        return 'BLOCKED';" +
+                        "      }" +
                         "      if (window.history.length > 1) { window.history.back(); return 'HANDLED'; }" +
                         "      window.location.href = 'circles.html'; return 'HANDLED';" +
                         "    }" +
@@ -38,7 +44,7 @@ public class MainActivity extends BridgeActivity {
                         new ValueCallback<String>() {
                             @Override
                             public void onReceiveValue(String value) {
-                                if (value != null && value.contains("HANDLED")) {
+                                if (value != null && (value.contains("HANDLED") || value.contains("BLOCKED"))) {
                                     return;
                                 }
 

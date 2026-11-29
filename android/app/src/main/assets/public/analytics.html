@@ -4,18 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
   <meta name="csrf-token" content="">
-  <title>الإحصائيات المتقدمة - مدرسة البيان لتعليم القرآن</title>
+  <title>الإحصائيات - مدرسة البيان لتعليم القرآن</title>
   <script src="theme-init.js"></script>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="dark_theme.css?v=3.0">
   <link rel="stylesheet" href="circles.css">
-  <link rel="stylesheet" href="analytics.css?v=11.0">
+  <link rel="stylesheet" href="analytics.css?v=12.0">
   <link rel="stylesheet" href="mobile_bottom_nav.css?v=2.0">
   <!-- Lucide Icons (Local with CDN fallback) -->
   <script src="lucide.min.js"></script>
   <script>if(typeof lucide==='undefined'){document.write('<script src="https://unpkg.com/lucide@latest"><\/script>');}</script>
 </head>
-<body>
+<body class="analytics-page">
   <div class="bg-shape bg-one"></div>
   <div class="bg-shape bg-two"></div>
 
@@ -70,8 +70,8 @@
       <!-- Header (Minimalist Mobile-First RTL) -->
       <header class="content-header analytics-minimal-header">
         <div class="header-title-block">
-          <h1>مركز التحليلات والإحصائيات المتقدمة</h1>
-          <p>عرض وتحليل بيانات أداء الحلقات القرآنية ونتائج الاختبارات بشكل منفصل.</p>
+          <h1>الإحصائيات</h1>
+          <p>تحليل أداء الحلقات والطلاب والاختبارات</p>
         </div>
         <div class="header-overflow-wrap no-print">
           <button type="button" id="analyticsMoreMenuBtn" class="header-more-btn" aria-haspopup="true" aria-expanded="false" aria-label="المزيد من الخيارات" onclick="toggleHeaderMoreMenu(event)">
@@ -102,15 +102,15 @@
       <div class="analytics-segmented-wrap no-print">
         <div class="analytics-view-tabs analytics-segmented-control" role="tablist" aria-label="أقسام التحليلات">
           <button type="button" id="tabBtnCircles" class="analytics-tab-btn active" role="tab" aria-selected="true" onclick="switchAnalyticsView('circles')">
-            <i data-lucide="building-2" style="width:17px; height:17px;"></i>
+            <i data-lucide="building-2" style="width:15px; height:15px;"></i>
             <span>الحلقات القرآنية</span>
           </button>
           <button type="button" id="tabBtnStudents" class="analytics-tab-btn" role="tab" aria-selected="false" onclick="switchAnalyticsView('students')">
-            <i data-lucide="users" style="width:17px; height:17px;"></i>
+            <i data-lucide="users" style="width:15px; height:15px;"></i>
             <span>الطلاب</span>
           </button>
           <button type="button" id="tabBtnExams" class="analytics-tab-btn" role="tab" aria-selected="false" onclick="switchAnalyticsView('exams')">
-            <i data-lucide="file-check-2" style="width:17px; height:17px;"></i>
+            <i data-lucide="file-check-2" style="width:15px; height:15px;"></i>
             <span>الاختبارات</span>
           </button>
         </div>
@@ -247,19 +247,19 @@
         </section>
 
         <!-- Interactive Segmented Hero Card (Circles Insights) -->
-        <section class="circles-hero-section" style="margin-bottom:20px;">
+        <section class="circles-hero-section" style="margin-bottom:16px;">
           <div id="circlesHeroCard" class="circles-hero-card">
             <div class="hero-segmented-control" role="tablist" aria-label="تصنيف تميز الحلقات">
               <button type="button" id="heroTabDensity" class="hero-seg-tab active" role="tab" aria-selected="true" onclick="selectCircleHeroTab('density')">
-                <i data-lucide="trending-up" style="width:15px; height:15px;"></i>
+                <i data-lucide="trending-up" style="width:13.5px; height:13.5px;"></i>
                 <span>الكثافة</span>
               </button>
               <button type="button" id="heroTabDiscipline" class="hero-seg-tab" role="tab" aria-selected="false" onclick="selectCircleHeroTab('discipline')">
-                <i data-lucide="shield-check" style="width:15px; height:15px;"></i>
+                <i data-lucide="shield-check" style="width:13.5px; height:13.5px;"></i>
                 <span>الانضباط</span>
               </button>
               <button type="button" id="heroTabMastery" class="hero-seg-tab" role="tab" aria-selected="false" onclick="selectCircleHeroTab('mastery')">
-                <i data-lucide="star" style="width:15px; height:15px;"></i>
+                <i data-lucide="star" style="width:13.5px; height:13.5px;"></i>
                 <span>الإتقان</span>
               </button>
             </div>
@@ -762,11 +762,18 @@
       <div class="an-fs-head">
         <div>
           <h3 id="anFullscreenTitle">عرض بملء الشاشة</h3>
-          <span class="an-fs-sub">اضغط مرتين أو انقر إغلاق للعودة</span>
+          <span class="an-fs-sub">اسحب بإصبعين للتكبير والتصغير • اضغط مرتين للعودة</span>
         </div>
         <button type="button" class="close-modal-btn an-fs-close-btn" onclick="closeAnalyticsCardFullscreen()" aria-label="إغلاق ملء الشاشة"><i data-lucide="x" style="width:20px; height:20px;"><svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-x"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg></i></button>
       </div>
       <div id="anFullscreenBody" class="an-fs-body"></div>
+      <button type="button" id="anFsZoomResetPill" class="an-fs-zoom-reset-pill" onclick="resetAnalyticsFullscreenZoom()" title="إعادة ضبط التكبير إلى 100%" aria-label="إعادة ضبط التكبير">
+        <span id="anFsZoomPercentText">100%</span>
+        <svg class="an-fs-zoom-reset-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+          <path d="M3 3v5h5"></path>
+        </svg>
+      </button>
     </div>
   </div>
 
@@ -775,7 +782,7 @@
   <script src="hijri_date.js?v=3.0"></script>
   <script src="mobile_bottom_nav.js?v=2.0"></script>
   <script src="firebase-client.js?v=5.0"></script>
-  <script src="analytics.js?v=11.0"></script>
+  <script src="analytics.js?v=12.0"></script>
   <script>if(window.safeCreateIcons) safeCreateIcons(); else if(window.lucide) lucide.createIcons();</script>
 </body>
 </html>

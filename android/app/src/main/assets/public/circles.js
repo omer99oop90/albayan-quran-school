@@ -569,6 +569,16 @@ document.addEventListener("DOMContentLoaded", () => {
     loadCircles(true).catch(() => {});
   });
 
+  window.addEventListener('pageshow', () => {
+    if (window.AlbayanPermissions && typeof window.AlbayanPermissions.enforcePageAccess === 'function') {
+      if (!window.AlbayanPermissions.enforcePageAccess(currentUserData)) return;
+    }
+    if (typeof renderCirclesGrid === 'function' && Array.isArray(cachedCircles) && cachedCircles.length > 0) {
+      initialCircleAutoSelected = false;
+      renderCirclesGrid(cachedCircles);
+    }
+  });
+
   // Close popover when clicking outside
   document.addEventListener("click", (e) => {
     const popover = document.getElementById("cellPopover");
@@ -869,10 +879,12 @@ function renderCirclesGrid(circles, totalSourceCirclesCount) {
 
   // Teacher role handling: "حلقتي" (single circle) vs "حلقاتي" (multiple circles)
   const isTeacher = activeUser && (activeUser.role === "teacher" || activeUser.role === "معلم");
-  const cameFromRoster = (typeof document !== 'undefined' && (document.referrer || '').toLowerCase().includes('roster'));
+  const hasAllCirclesPerm = activeUser && window.AlbayanPermissions && typeof window.AlbayanPermissions.hasPermission === "function"
+    ? window.AlbayanPermissions.hasPermission("all_circles", activeUser)
+    : Boolean(activeUser && (activeUser.is_superadmin === 1 || activeUser.role === "admin" || activeUser.role === "supervisor"));
   const urlParams = new URLSearchParams(window.location.search);
 
-  if (isTeacher && fullCount === 1 && uniqueCircles.length === 1) {
+  if (isTeacher && !hasAllCirclesPerm && fullCount === 1 && uniqueCircles.length === 1) {
     const single = uniqueCircles[0];
     const navLabel = document.querySelector('#mobileNavCircles .bottom-nav-label, .bottom-nav-item[data-page="circles"] .bottom-nav-label');
     if (navLabel) navLabel.textContent = "حلقتي";
@@ -886,9 +898,14 @@ function renderCirclesGrid(circles, totalSourceCirclesCount) {
       });
     }
 
-    if (!initialCircleAutoSelected && !cameFromRoster && !urlParams.has('list')) {
+    if (!initialCircleAutoSelected) {
       initialCircleAutoSelected = true;
-      selectCircle(single.id, single.name);
+      try {
+        localStorage.setItem("albayan_active_circle_id", single.id);
+        sessionStorage.setItem("albayan_teacher_circle_nav", JSON.stringify({ type: "single", single: { id: single.id, name: single.name } }));
+      } catch (e) {}
+      window.location.replace(`roster.html?circle_id=${single.id}`);
+      return;
     }
   } else if (isTeacher && fullCount > 1) {
     const navLabel = document.querySelector('#mobileNavCircles .bottom-nav-label, .bottom-nav-item[data-page="circles"] .bottom-nav-label');

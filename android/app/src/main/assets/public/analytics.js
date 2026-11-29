@@ -331,7 +331,77 @@ function closeTopAnalyticsModal() {
 }
 
 const AN_FULLSCREEN_CARD_SELECTOR = ".unified-kpi-card, .circles-hero-card, .grade-comparison-card, .chart-card, .analytics-card, .honor-board-card, .grades-dist-card, .exam-smart-insights-card, .exams-kpi-subgrid";
+const AN_FS_MIN_ZOOM = 0.75;
+const AN_FS_MAX_ZOOM = 3.0;
+window._anFsZoom = 1;
 let lastFullscreenOpenMs = 0;
+
+function clampAnalyticsFsZoom(val) {
+  const num = parseFloat(val);
+  if (!Number.isFinite(num)) return 1;
+  return Math.min(AN_FS_MAX_ZOOM, Math.max(AN_FS_MIN_ZOOM, Math.round(num * 1000) / 1000));
+}
+
+function getAnalyticsFsViewportRect(el) {
+  if (!el) return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
+  const rect = el.getBoundingClientRect();
+  const zoom = window._anFsZoom || 1;
+  if (Math.abs(zoom - 1) < 0.005 || !el.offsetWidth) return rect;
+  const ratio = rect.width / el.offsetWidth;
+  if (Math.abs(ratio - 1) < Math.abs(ratio - zoom)) {
+    return {
+      top: rect.top * zoom,
+      bottom: rect.bottom * zoom,
+      left: rect.left * zoom,
+      right: rect.right * zoom,
+      width: rect.width * zoom,
+      height: rect.height * zoom
+    };
+  }
+  return rect;
+}
+
+function updateAnalyticsFsZoomBadge(scale) {
+  const pill = document.getElementById("anFsZoomResetPill");
+  const txt = document.getElementById("anFsZoomPercentText");
+  if (!pill || !txt) return;
+  const pct = Math.round(scale * 100);
+  txt.textContent = `${pct}%`;
+  if (Math.abs(scale - 1) >= 0.03) {
+    pill.classList.add("visible");
+  } else {
+    pill.classList.remove("visible");
+  }
+}
+
+function applyAnalyticsFullscreenZoom(scale) {
+  const stage = document.getElementById("anFullscreenZoomStage");
+  const clamped = clampAnalyticsFsZoom(scale);
+  window._anFsZoom = clamped;
+
+  if (stage) {
+    const supportsZoom = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("zoom", "1");
+    if (supportsZoom) {
+      stage.style.zoom = Math.abs(clamped - 1) < 0.005 ? "" : String(clamped);
+      stage.style.transform = "";
+    } else {
+      stage.style.transformOrigin = "top right";
+      stage.style.transform = Math.abs(clamped - 1) < 0.005 ? "" : `scale(${clamped})`;
+    }
+  }
+
+  updateAnalyticsFsZoomBadge(clamped);
+}
+
+function resetAnalyticsFullscreenZoom() {
+  const body = document.getElementById("anFullscreenBody");
+  applyAnalyticsFullscreenZoom(1);
+  if (body) {
+    body.scrollTop = 0;
+    body.scrollLeft = 0;
+  }
+}
+window.resetAnalyticsFullscreenZoom = resetAnalyticsFullscreenZoom;
 
 function openAnalyticsCardFullscreen(cardEl) {
   if (!cardEl) return false;
@@ -375,12 +445,20 @@ function openAnalyticsCardFullscreen(cardEl) {
     });
   }
 
+  const stage = document.createElement("div");
+  stage.id = "anFullscreenZoomStage";
+  stage.className = "an-fs-zoom-stage";
+  stage.appendChild(clone);
+
   body.innerHTML = "";
-  body.appendChild(clone);
+  body.appendChild(stage);
+  body.scrollTop = 0;
+  body.scrollLeft = 0;
 
   if (typeof window.albayanPushModalState === "function") window.albayanPushModalState();
   modal.style.display = "flex";
   if (document.body && document.body.style) document.body.style.overflow = "hidden";
+  applyAnalyticsFullscreenZoom(1);
   refreshAnalyticsIcons();
   return true;
 }
@@ -391,6 +469,7 @@ function closeAnalyticsCardFullscreen(event) {
   }
   const modal = document.getElementById("analyticsFullscreenModal");
   const body = document.getElementById("anFullscreenBody");
+  applyAnalyticsFullscreenZoom(1);
   if (modal) modal.style.display = "none";
   if (body) body.innerHTML = "";
   if (document.body && document.body.style) document.body.style.overflow = "";
@@ -448,14 +527,124 @@ function initAnalyticsDoubleTapFullscreen() {
   });
 
   const fsBody = document.getElementById("anFullscreenBody");
-  if (fsBody) {
-    fsBody.addEventListener("dblclick", (e) => {
-      if (e.target && typeof e.target.closest === "function" && e.target.closest("button, select, input")) return;
-      closeAnalyticsCardFullscreen();
-    });
+  if (fsBody && !fsBody._anFsZoomAttached) {
+    fsBody._anFsZoomAttached = true;
+
+    let isPinching = false;
+    let lastPinchEndTime = 0;
+    let startDist = 0;
+    let startScale = 1;
+    let lastMidX = 0;
+    let lastMidY = 0;
+    let pendingFrame = 0;
+    let latestDist = 0;
+    let latestMidX = 0;
+    let latestMidY = 0;
+
     let fsTapTime = 0;
+    let fsTouchStartX = 0;
+    let fsTouchStartY = 0;
+
+    const zoomAtFocalPoint = (nextScale, curMidX, curMidY) => {
+      const stage = document.getElementById("anFullscreenZoomStage");
+      if (!stage) {
+        applyAnalyticsFullscreenZoom(nextScale);
+        return;
+      }
+      const prevRect = getAnalyticsFsViewportRect(stage);
+      const sWidth = Math.max(1, prevRect.width);
+      const sHeight = Math.max(1, prevRect.height);
+      const fracX = (lastMidX - prevRect.left) / sWidth;
+      const fracY = (lastMidY - prevRect.top) / sHeight;
+
+      applyAnalyticsFullscreenZoom(nextScale);
+
+      const newRect = getAnalyticsFsViewportRect(stage);
+      const targetX = newRect.left + fracX * newRect.width;
+      const targetY = newRect.top + fracY * newRect.height;
+
+      fsBody.scrollLeft += (targetX - curMidX);
+      fsBody.scrollTop += (targetY - curMidY);
+
+      lastMidX = curMidX;
+      lastMidY = curMidY;
+    };
+
+    fsBody.addEventListener("touchstart", (e) => {
+      if (e.touches && e.touches.length === 2) {
+        e.preventDefault();
+        isPinching = true;
+        fsTapTime = 0;
+        lastPinchEndTime = Date.now();
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        startDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        startScale = window._anFsZoom || 1;
+        lastMidX = (t1.clientX + t2.clientX) / 2;
+        lastMidY = (t1.clientY + t2.clientY) / 2;
+        latestDist = startDist;
+        latestMidX = lastMidX;
+        latestMidY = lastMidY;
+      } else if (e.touches && e.touches.length === 1 && !isPinching) {
+        fsTouchStartX = e.touches[0].clientX;
+        fsTouchStartY = e.touches[0].clientY;
+      }
+    }, { passive: false });
+
+    fsBody.addEventListener("touchmove", (e) => {
+      if (!isPinching || !e.touches || e.touches.length !== 2) return;
+      e.preventDefault();
+      if (startDist < 10) return;
+
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      latestDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      latestMidX = (t1.clientX + t2.clientX) / 2;
+      latestMidY = (t1.clientY + t2.clientY) / 2;
+
+      if (!pendingFrame) {
+        pendingFrame = requestAnimationFrame(() => {
+          pendingFrame = 0;
+          if (!isPinching) return;
+          const nextScale = clampAnalyticsFsZoom(startScale * (latestDist / startDist));
+          zoomAtFocalPoint(nextScale, latestMidX, latestMidY);
+        });
+      }
+    }, { passive: false });
+
     fsBody.addEventListener("touchend", (e) => {
-      if (e.target && typeof e.target.closest === "function" && e.target.closest("button, select, input")) return;
+      if (isPinching) {
+        if (!e.touches || e.touches.length < 2) {
+          isPinching = false;
+          startDist = 0;
+          lastPinchEndTime = Date.now();
+          fsTapTime = 0;
+          if (pendingFrame) {
+            cancelAnimationFrame(pendingFrame);
+            pendingFrame = 0;
+          }
+          if (Math.abs((window._anFsZoom || 1) - 1) < 0.04) {
+            applyAnalyticsFullscreenZoom(1);
+          }
+        }
+        return;
+      }
+
+      if ((Date.now() - lastPinchEndTime) < 450) {
+        fsTapTime = 0;
+        return;
+      }
+
+      if (!e.changedTouches || e.changedTouches.length !== 1) return;
+      if (e.target && typeof e.target.closest === "function" && e.target.closest("button, select, input, #anFsZoomResetPill")) return;
+
+      const dx = Math.abs(e.changedTouches[0].clientX - fsTouchStartX);
+      const dy = Math.abs(e.changedTouches[0].clientY - fsTouchStartY);
+      if (dx > 22 || dy > 22) {
+        fsTapTime = 0;
+        return;
+      }
+
       const now = Date.now();
       if ((now - fsTapTime) <= 380) {
         fsTapTime = 0;
@@ -465,6 +654,37 @@ function initAnalyticsDoubleTapFullscreen() {
         fsTapTime = now;
       }
     });
+
+    fsBody.addEventListener("touchcancel", () => {
+      if (isPinching) {
+        isPinching = false;
+        startDist = 0;
+        lastPinchEndTime = Date.now();
+        fsTapTime = 0;
+        if (pendingFrame) {
+          cancelAnimationFrame(pendingFrame);
+          pendingFrame = 0;
+        }
+      }
+    }, { passive: true });
+
+    fsBody.addEventListener("dblclick", (e) => {
+      if ((Date.now() - lastPinchEndTime) < 450) return;
+      if (e.target && typeof e.target.closest === "function" && e.target.closest("button, select, input, #anFsZoomResetPill")) return;
+      closeAnalyticsCardFullscreen();
+    });
+
+    // Desktop trackpad / Ctrl+Wheel zoom inside fullscreen
+    fsBody.addEventListener("wheel", (e) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const current = window._anFsZoom || 1;
+      const factor = e.deltaY > 0 ? 0.92 : 1.08;
+      const nextScale = clampAnalyticsFsZoom(current * factor);
+      lastMidX = e.clientX;
+      lastMidY = e.clientY;
+      zoomAtFocalPoint(nextScale, e.clientX, e.clientY);
+    }, { passive: false });
   }
 }
 
@@ -2188,8 +2408,8 @@ function renderPeriodTrendSvgChart(trends) {
   const pts = trends.slice(-8);
   const w = 520;
   const h = 210;
-  const padL = 36;
-  const padR = 24;
+  const padL = 38;
+  const padR = 26;
   const padT = 22;
   const padB = 42;
   const plotW = w - padL - padR;
@@ -2330,8 +2550,8 @@ function renderCircleComparisonSvgChart(circleRankings) {
 
   const w = 520;
   const h = 210;
-  const padL = 34;
-  const padR = 16;
+  const padL = 38;
+  const padR = 24;
   const padT = 24;
   const padB = 46;
   const plotW = w - padL - padR;
