@@ -105,7 +105,12 @@ async function loadStudentPortalData() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2500);
-      const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/results.json", {
+      const fbBase = (
+        (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+          ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+          : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+      ).replace(/\/+$/, "");
+      const fbRes = await fetch(`${fbBase}/results.json`, {
         signal: controller.signal
       });
       clearTimeout(timeoutId);

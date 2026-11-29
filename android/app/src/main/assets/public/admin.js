@@ -17,6 +17,14 @@ function csrfHeaders(extra = {}) {
   return headers;
 }
 
+function getAdminFbBase() {
+  return (
+    (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+      ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+      : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+  ).replace(/\/+$/, "");
+}
+
 const DEFAULT_QUESTIONS_BANK = {
   choice: [
     { id: "c1", file: "اسئلة", type: "choice", question: "عاصمة السعودية؟", options: ["الرياض", "جدة", "مكة", "الدمام"], answer: 0 },
@@ -279,7 +287,7 @@ async function loadExams() {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 3500);
-        const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/exams.json", { signal: controller.signal });
+        const fbRes = await fetch(`${getAdminFbBase()}/exams.json`, { signal: controller.signal });
         clearTimeout(timeoutId);
         if (fbRes.ok) {
           const fbData = await fbRes.json();
@@ -597,7 +605,7 @@ async function saveNewExam(e) {
       questions: [],
       created_at: new Date().toISOString().replace('T', ' ').substring(0, 19)
     };
-    const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const fbBase = getAdminFbBase();
     await Promise.all([
       fetch(`${fbBase}/exams/${examId}.json`, {
         method: "PUT",
@@ -635,7 +643,7 @@ async function setExamStatus(examId, statusCode) {
 
   // Direct Serverless Firebase synchronization
   try {
-    const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const fbBase = getAdminFbBase();
     
     // 1. Fetch current exams to update active flags across all exams
     let allExams = {};
@@ -779,7 +787,7 @@ async function deleteExam(examId) {
 
   // Direct Serverless Firebase fallback
   try {
-    const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const fbBase = getAdminFbBase();
     await Promise.all([
       fetch(`${fbBase}/exams/${examId}.json`, { method: "DELETE" }).catch(() => null),
       fetch(`${fbBase}/exams/exams_${examId}.json`, { method: "DELETE" }).catch(() => null)
@@ -831,7 +839,7 @@ async function loadJsonBoxQuestions(qtype, examId = null) {
   if (!questions || questions.length === 0) {
     if (examId) {
       try {
-        const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+        const fbBase = getAdminFbBase();
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 3500);
         const fbRes = await fetch(`${fbBase}/exams/${examId}.json`, { signal: controller.signal });
@@ -852,7 +860,7 @@ async function loadJsonBoxQuestions(qtype, examId = null) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000);
-      const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/questions.json", { signal: controller.signal });
+      const fbRes = await fetch(`${getAdminFbBase()}/questions.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbRes.ok) {
         const raw = await fbRes.json();
@@ -949,7 +957,7 @@ async function autoSaveExamSettings() {
 
   // Direct Firebase RTDB fallback
   try {
-    const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+    const fbBase = getAdminFbBase();
     await Promise.all([
       fetch(`${fbBase}/exams/${examId}.json`, {
         method: "PATCH",
@@ -1061,7 +1069,7 @@ async function loadQuestionsPreview(examId = null) {
     // 2. Direct Firebase RTDB fallback
     if (!data && examId) {
       try {
-        const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+        const fbBase = getAdminFbBase();
         const cleanId = String(examId).replace(/^exams_/, '');
         
         // Check both exam keys
@@ -1548,7 +1556,7 @@ async function saveSingleQuestion(e) {
   // 2. Direct Firebase RTDB fallback
   if (!savedOk) {
     try {
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+      const fbBase = getAdminFbBase();
       const cleanExamId = String(examId).replace(/^exams_/, '');
       
       let currentQuestions = Array.isArray(window.loadedExamQuestionsCache) 
@@ -1776,7 +1784,7 @@ async function deleteSingleQuestion(index) {
   // 2. Direct Firebase RTDB fallback
   if (!deletedOk) {
     try {
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+      const fbBase = getAdminFbBase();
       const cleanExamId = String(examId).replace(/^exams_/, '');
       let currentQuestions = Array.isArray(window.loadedExamQuestionsCache) 
         ? [...window.loadedExamQuestionsCache] 
@@ -1916,7 +1924,7 @@ async function injectByType(qtype) {
   // 2. Direct Firebase RTDB fallback
   if (!injectedOk) {
     try {
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+      const fbBase = getAdminFbBase();
       const cleanExamId = String(examId).replace(/^exams_/, '');
       
       let existingQuestions = Array.isArray(window.loadedExamQuestionsCache) 
@@ -2013,7 +2021,7 @@ async function clearByType(qtype) {
   // 2. Direct Firebase RTDB fallback
   if (!clearedOk) {
     try {
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+      const fbBase = getAdminFbBase();
       const cleanExamId = String(examId).replace(/^exams_/, '');
       let existingQuestions = Array.isArray(window.loadedExamQuestionsCache) 
         ? [...window.loadedExamQuestionsCache] 
@@ -2105,7 +2113,7 @@ async function clearAllQuestions() {
   // 2. Direct Firebase RTDB fallback
   if (!clearedOk) {
     try {
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+      const fbBase = getAdminFbBase();
       const cleanExamId = String(examId).replace(/^exams_/, '');
       const emptyQuestions = [];
 

@@ -13,17 +13,26 @@
 (function () {
   'use strict';
 
-  const firebaseConfig = {
-    apiKey: "AIzaSyD3Ny43iSx0-ftK1OmZY5cQIK8rc-wfPwc",
-    authDomain: "bayan-56e77.firebaseapp.com",
-    projectId: "bayan-56e77",
-    storageBucket: "bayan-56e77.firebasestorage.app",
-    messagingSenderId: "310709127497",
-    appId: "1:310709127497:web:814ade60c1c18ac785f298",
-    databaseURL: "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
-  };
+  function getResolvedFirebaseConfig() {
+    if (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getConfig === 'function') {
+      return window.AlbayanFirebaseConfig.getConfig();
+    }
+    return {
+      apiKey: "AIzaSyD3Ny43iSx0-ftK1OmZY5cQIK8rc-wfPwc",
+      authDomain: "bayan-56e77.firebaseapp.com",
+      projectId: "bayan-56e77",
+      storageBucket: "bayan-56e77.firebasestorage.app",
+      messagingSenderId: "310709127497",
+      appId: "1:310709127497:web:814ade60c1c18ac785f298",
+      databaseURL: "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+    };
+  }
 
-  const RTDB_BASE = firebaseConfig.databaseURL.replace(/\/$/, '');
+  function getRtdbBase() {
+    return String(getResolvedFirebaseConfig().databaseURL || "").replace(/\/+$/, '');
+  }
+
+  const firebaseConfig = getResolvedFirebaseConfig();
   const CLIENT_INSTANCE_ID = 'client_' + Math.random().toString(36).substring(2, 9);
 
   // ==========================================================================
@@ -838,7 +847,7 @@
 
     function buildUrl(path, isGet = false) {
       const cleanPath = String(path || '').replace(/^\/+|\/+$/g, '').replace(/\.json$/i, '');
-      const base = `${RTDB_BASE}/${cleanPath}.json`;
+      const base = `${getRtdbBase()}/${cleanPath}.json`;
       return isGet ? `${base}?_cb=${Date.now()}` : base;
     }
 

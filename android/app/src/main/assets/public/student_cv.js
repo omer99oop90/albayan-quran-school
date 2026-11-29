@@ -13,6 +13,14 @@ function csrfHeaders(extra = {}) {
   return Object.assign({"Content-Type": "application/json", "X-CSRF-Token": getCsrfToken()}, extra);
 }
 
+function getStudentCvFbBase() {
+  return (
+    (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+      ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+      : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+  ).replace(/\/+$/, "");
+}
+
 // Global State
 let allStudentCvs = [];
 let activeCvId = null;
@@ -607,7 +615,7 @@ async function fetchAndRenderCvMonth(cvId, monthKey) {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 2500);
-        const fbRes = await fetch(`https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/student_cvs/cv_${cvId}.json`, { signal: controller.signal });
+        const fbRes = await fetch(`${getStudentCvFbBase()}/student_cvs/cv_${cvId}.json`, { signal: controller.signal });
         clearTimeout(timeoutId);
         if (fbRes.ok) {
           const fbCv = await fbRes.json();
@@ -779,7 +787,7 @@ async function loadLookups() {
   // 3. Direct Firebase RTDB fetch fallback
   if (!circles || circles.length === 0) {
     try {
-      const fbCirclesRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/circles.json", { cache: "no-store" });
+      const fbCirclesRes = await fetch(`${getStudentCvFbBase()}/circles.json`, { cache: "no-store" });
       if (fbCirclesRes.ok) {
         const raw = await fbCirclesRes.json();
         if (raw) {
@@ -792,7 +800,7 @@ async function loadLookups() {
 
   if (!students || students.length === 0) {
     try {
-      const fbStudentsRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/students.json", { cache: "no-store" });
+      const fbStudentsRes = await fetch(`${getStudentCvFbBase()}/students.json`, { cache: "no-store" });
       if (fbStudentsRes.ok) {
         const raw = await fbStudentsRes.json();
         if (raw) {
@@ -958,7 +966,7 @@ async function loadStudentCvs(targetId = null, targetMonth = null) {
   // 4. Direct Firebase RTDB fetch fallback
   if (!fetched || loadedCvs.length === 0) {
     try {
-      const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/student_cvs.json", { cache: "no-store" });
+      const fbRes = await fetch(`${getStudentCvFbBase()}/student_cvs.json`, { cache: "no-store" });
       if (fbRes.ok) {
         const raw = await fbRes.json();
         if (raw) {
@@ -2412,7 +2420,7 @@ async function saveActiveCv(silent = false) {
       if (typeof window.saveStudentCvToFirebase === "function") {
         await window.saveStudentCvToFirebase(fullCvRecord).catch(() => {});
       } else {
-        await fetch(`https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/student_cvs/cv_${targetId}.json`, {
+        await fetch(`${getStudentCvFbBase()}/student_cvs/cv_${targetId}.json`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(fullCvRecord)
@@ -2494,7 +2502,7 @@ async function deleteCurrentCv() {
 
     // Direct Firebase RTDB fallback
     if (!deleted) {
-      await fetch(`https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/student_cvs/cv_${activeCvId}.json`, {
+      await fetch(`${getStudentCvFbBase()}/student_cvs/cv_${activeCvId}.json`, {
         method: "DELETE"
       }).catch(() => {});
 

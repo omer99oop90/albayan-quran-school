@@ -811,9 +811,254 @@
     };
   })();
 
+  // 7b. Dynamic Multi-School Firebase Config Engine (Single Source of Truth)
+  (function initAlbayanFirebaseConfig() {
+    var STORAGE_KEY = 'albayan_custom_firebase_config';
+    var DEFAULT_CONFIG = {
+      apiKey: 'AIzaSyD3Ny43iSx0-ftK1OmZY5cQIK8rc-wfPwc',
+      authDomain: 'bayan-56e77.firebaseapp.com',
+      projectId: 'bayan-56e77',
+      storageBucket: 'bayan-56e77.firebasestorage.app',
+      messagingSenderId: '310709127497',
+      appId: '1:310709127497:web:814ade60c1c18ac785f298',
+      databaseURL: 'https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app'
+    };
+
+    var PRESERVED_LOCAL_KEYS = {
+      albayan_custom_firebase_config: true,
+      appTheme: true,
+      appNotifications: true,
+      circlesViewMode: true,
+      appFontFamily: true,
+      appCustomFontData: true,
+      appCustomFontName: true,
+      appCustomFontSize: true,
+      albayan_last_staff_role: true,
+      albayan_ai_provider: true,
+      albayan_ai_model: true,
+      albayan_ai_key_gemini: true,
+      albayan_ai_key_openai: true,
+      albayan_ai_key_anthropic: true,
+      albayan_ai_key_openrouter: true
+    };
+
+    function normalizeDatabaseUrl(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return '';
+      if (!/^https?:\/\//i.test(s)) {
+        s = 'https://' + s;
+      }
+      s = s.replace(/\/+(?:[a-z0-9_-]+)?\.json(?:\?.*)?$/i, '');
+      s = s.replace(/\/+$/, '');
+      try {
+        var parsed = new URL(s);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+        if (!parsed.hostname || parsed.hostname.indexOf('.') === -1) return '';
+        return parsed.origin + (parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function deriveProjectIdFromUrl(dbUrl) {
+      try {
+        var host = new URL(dbUrl).hostname || '';
+        if (!host) return '';
+        var sub = host.split('.')[0] || '';
+        return sub.replace(/-default-rtdb$/i, '').trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function getStoredCustom() {
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        var normUrl = normalizeDatabaseUrl(parsed.databaseURL);
+        if (!normUrl) return null;
+        return {
+          databaseURL: normUrl,
+          apiKey: String(parsed.apiKey || '').trim(),
+          projectId: String(parsed.projectId || '').trim()
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function isCustom() {
+      var custom = getStoredCustom();
+      return !!(custom && custom.databaseURL && custom.databaseURL !== DEFAULT_CONFIG.databaseURL);
+    }
+
+    function getConfig() {
+      var custom = getStoredCustom();
+      if (!custom || custom.databaseURL === DEFAULT_CONFIG.databaseURL) {
+        return {
+          apiKey: (custom && custom.apiKey) ? custom.apiKey : DEFAULT_CONFIG.apiKey,
+          authDomain: DEFAULT_CONFIG.authDomain,
+          projectId: (custom && custom.projectId) ? custom.projectId : DEFAULT_CONFIG.projectId,
+          storageBucket: DEFAULT_CONFIG.storageBucket,
+          messagingSenderId: DEFAULT_CONFIG.messagingSenderId,
+          appId: DEFAULT_CONFIG.appId,
+          databaseURL: DEFAULT_CONFIG.databaseURL
+        };
+      }
+      var pid = custom.projectId || deriveProjectIdFromUrl(custom.databaseURL);
+      return {
+        apiKey: custom.apiKey || '',
+        authDomain: pid ? (pid + '.firebaseapp.com') : '',
+        projectId: pid,
+        storageBucket: pid ? (pid + '.firebasestorage.app') : '',
+        messagingSenderId: '',
+        appId: '',
+        databaseURL: custom.databaseURL
+      };
+    }
+
+    function getDatabaseUrl() {
+      return getConfig().databaseURL;
+    }
+
+    function getDefaultConfig() {
+      return Object.assign({}, DEFAULT_CONFIG);
+    }
+
+    function clearSchoolOperationalCache() {
+      try {
+        var keysToRemove = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && !PRESERVED_LOCAL_KEYS[k] && k.indexOf('albayan_ai_') !== 0) {
+            keysToRemove.push(k);
+          }
+        }
+        for (var j = 0; j < keysToRemove.length; j++) {
+          localStorage.removeItem(keysToRemove[j]);
+        }
+      } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+      try {
+        if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+          indexedDB.deleteDatabase('AlbayanOfflineDB');
+        }
+      } catch (e) {}
+    }
+
+    function saveConfig(input) {
+      var normUrl = normalizeDatabaseUrl(input && input.databaseURL);
+      if (!normUrl) {
+        return { ok: false, error: 'يرجى إدخال رابط قاعدة بيانات Firebase صحيح (مثل https://school-default-rtdb.firebaseio.com).' };
+      }
+      var prevUrl = getDatabaseUrl();
+      var payload = {
+        databaseURL: normUrl,
+        apiKey: String((input && input.apiKey) || '').trim(),
+        projectId: String((input && input.projectId) || '').trim()
+      };
+      if (normUrl === DEFAULT_CONFIG.databaseURL && !payload.apiKey && !payload.projectId) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      } else {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (e) {}
+      }
+      var urlChanged = prevUrl !== normUrl;
+      if (urlChanged) {
+        clearSchoolOperationalCache();
+      }
+      return { ok: true, urlChanged: urlChanged, config: getConfig() };
+    }
+
+    function resetConfig() {
+      var prevUrl = getDatabaseUrl();
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      var urlChanged = prevUrl !== DEFAULT_CONFIG.databaseURL;
+      if (urlChanged) {
+        clearSchoolOperationalCache();
+      }
+      return { ok: true, urlChanged: urlChanged, config: getConfig() };
+    }
+
+    async function testConnection(candidateUrl) {
+      var normUrl = normalizeDatabaseUrl(candidateUrl || getDatabaseUrl());
+      if (!normUrl) {
+        return { ok: false, status: 0, message: 'صيغة رابط قاعدة البيانات غير صالحة.' };
+      }
+      try {
+        var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var tid = ctrl ? setTimeout(function() { ctrl.abort(); }, 5500) : null;
+        var res = await fetch(normUrl + '/users.json?shallow=true', {
+          signal: ctrl ? ctrl.signal : undefined,
+          cache: 'no-store'
+        });
+        if (tid) clearTimeout(tid);
+        if (res.ok) {
+          var data = await res.json().catch(function() { return null; });
+          var hasUsers = !!(data && typeof data === 'object' && Object.keys(data).length > 0);
+          return {
+            ok: true,
+            status: res.status,
+            isEmpty: !hasUsers,
+            databaseURL: normUrl,
+            message: hasUsers
+              ? 'تم الاتصال بنجاح — قاعدة البيانات نشطة وتحتوي على حسابات مسجّلة.'
+              : 'تم الاتصال بنجاح — قاعدة البيانات جديدة وفارغة (جاهزة للدخول الأول بـ admin / 123456).'
+          };
+        }
+        if (res.status === 401 || res.status === 403) {
+          return {
+            ok: false,
+            status: res.status,
+            databaseURL: normUrl,
+            message: 'الرابط موجود لكن قواعد الأمان (Firebase Rules) تمنع القراءة أو الكتابة حالياً.'
+          };
+        }
+        if (res.status === 404) {
+          return {
+            ok: false,
+            status: res.status,
+            databaseURL: normUrl,
+            message: 'قاعدة البيانات غير موجودة (404) — تأكد من نسخ databaseURL الصحيح من Firebase.'
+          };
+        }
+        return {
+          ok: false,
+          status: res.status,
+          databaseURL: normUrl,
+          message: 'تعذّر الاتصال بقاعدة البيانات (رمز الاستجابة: ' + res.status + ').'
+        };
+      } catch (err) {
+        var msg = (err && err.name === 'AbortError')
+          ? 'انتهت مهلة الاتصال بـ Firebase — تحقق من الإنترنت أو صحة الرابط.'
+          : 'تعذّر الوصول إلى الخادم — تأكد من اتصال الإنترنت وصحة الرابط.';
+        return { ok: false, status: 0, databaseURL: normUrl, message: msg };
+      }
+    }
+
+    window.AlbayanFirebaseConfig = {
+      STORAGE_KEY: STORAGE_KEY,
+      getConfig: getConfig,
+      getDefaultConfig: getDefaultConfig,
+      getDatabaseUrl: getDatabaseUrl,
+      isCustom: isCustom,
+      normalizeDatabaseUrl: normalizeDatabaseUrl,
+      saveConfig: saveConfig,
+      resetConfig: resetConfig,
+      clearSchoolOperationalCache: clearSchoolOperationalCache,
+      testConnection: testConnection
+    };
+  })();
+
   // 8. Global Real-Time RBAC Permissions Engine (Web + Capacitor APK + Firebase)
   (function initAlbayanPermissions() {
-    var FB_USERS_URL = 'https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/users.json';
+    function getUsersEndpointUrl() {
+      var base = (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === 'function')
+        ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+        : 'https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app';
+      return base.replace(/\/+$/, '') + '/users.json';
+    }
 
     function normName(s) {
       return String(s || '')
@@ -1162,7 +1407,7 @@
       try {
         var c2 = new AbortController();
         var t2 = setTimeout(function() { c2.abort(); }, 3500);
-        var r2 = await fetch(FB_USERS_URL, { signal: c2.signal, cache: 'no-store' });
+        var r2 = await fetch(getUsersEndpointUrl(), { signal: c2.signal, cache: 'no-store' });
         clearTimeout(t2);
         if (!r2.ok) return;
         var raw = await r2.json();

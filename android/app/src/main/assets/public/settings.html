@@ -6,7 +6,7 @@
   <title>الإعدادات - مدرسة البيان</title>
   <link rel="stylesheet" href="style.css?v=2.7">
   <link rel="stylesheet" href="dark_theme.css?v=3.0">
-  <link rel="stylesheet" href="settings.css?v=7.0">
+  <link rel="stylesheet" href="settings.css?v=8.0">
   <script src="theme-init.js"></script>
   <script src="lucide.min.js"></script>
 </head>
@@ -148,6 +148,18 @@
           <span class="row-title">استعادة النسخة الاحتياطية</span>
           <span class="row-subtitle">استرجاع البيانات من ملف محفوظ مسبقاً</span>
         </div>
+        <span class="row-chevron"><i data-lucide="chevron-left"></i></span>
+      </button>
+
+      <button type="button" class="settings-row-item clickable" id="rowFirebaseConfig" style="display:none;" onclick="openFirebaseConfigSheet()">
+        <div class="row-icon-circle">
+          <i data-lucide="database"></i>
+        </div>
+        <div class="row-content">
+          <span class="row-title">إعدادات قاعدة البيانات (Firebase)</span>
+          <span class="row-subtitle" id="firebaseConfigSubtitle">تخصيص مفاتيح الربط لتشغيل التطبيق على مدرسة أخرى</span>
+        </div>
+        <span class="row-badge-pill neutral" id="firebaseConfigBadge">الافتراضية</span>
         <span class="row-chevron"><i data-lucide="chevron-left"></i></span>
       </button>
     </section>
@@ -576,10 +588,72 @@
     </div>
   </div>
 
+  <!-- Sheet 8: Dynamic School Firebase Config -->
+  <div class="bottom-sheet" id="sheet-firebase-config">
+    <div class="sheet-handle-bar"></div>
+    <div class="sheet-header">
+      <div class="sheet-title-group">
+        <div class="sheet-icon-bubble"><i data-lucide="database"></i></div>
+        <div>
+          <h3>إعدادات قاعدة البيانات (Firebase)</h3>
+          <p>ربط التطبيق بقاعدة بيانات خاصة بمدرستك</p>
+        </div>
+      </div>
+      <button type="button" class="btn-sheet-close" onclick="closeSheet('sheet-firebase-config')" title="إغلاق" aria-label="إغلاق">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+
+    <div class="sheet-body">
+      <div class="cycle-global-scope-note">
+        <i data-lucide="info" style="width:16px; height:16px; flex-shrink:0;"></i>
+        <span>عند تغيير رابط قاعدة البيانات (`databaseURL`)، يتم مسح البيانات المحلية المؤقتة والعودة لشاشة الدخول للبدء مع المدرسة الجديدة بأمان.</span>
+      </div>
+
+      <form onsubmit="handleSaveFirebaseConfig(event)" class="sheet-form">
+        <div class="dark-form-group">
+          <label for="fbDatabaseUrlInput">رابط قاعدة البيانات (databaseURL) *</label>
+          <input type="url" id="fbDatabaseUrlInput" class="ltr-input" dir="ltr" required autocomplete="off" spellcheck="false"
+                 placeholder="https://your-school-default-rtdb.firebaseio.com">
+        </div>
+
+        <div class="dark-form-group">
+          <label for="fbApiKeyInput">مفتاح الويب (apiKey) — اختياري</label>
+          <input type="text" id="fbApiKeyInput" class="ltr-input" dir="ltr" autocomplete="off" spellcheck="false"
+                 placeholder="AIzaSy... (اختياري)">
+        </div>
+
+        <div class="dark-form-group">
+          <label for="fbProjectIdInput">معرّف المشروع (projectId) — اختياري</label>
+          <input type="text" id="fbProjectIdInput" class="ltr-input" dir="ltr" autocomplete="off" spellcheck="false"
+                 placeholder="your-school-project (اختياري)">
+        </div>
+
+        <div id="fbTestStatusBox" class="fb-test-status" style="display:none;" role="status"></div>
+
+        <div class="fb-sheet-actions">
+          <button type="button" class="btn-action-cancel" id="btnTestFirebaseConn" onclick="testFirebaseConnectionFromSettings()">
+            <i data-lucide="wifi" style="width:16px; height:16px;"></i>
+            <span>اختبار الاتصال</span>
+          </button>
+          <button type="submit" class="btn-action-primary" id="btnSaveFirebaseConfig">
+            <i data-lucide="check" style="width:17px; height:17px;"></i>
+            <span>حفظ وتطبيق</span>
+          </button>
+        </div>
+
+        <button type="button" class="btn-action-danger" id="btnResetFirebaseConfig" style="display:none; width:100%;" onclick="resetFirebaseConfigFromSettings()">
+          <i data-lucide="rotate-ccw" style="width:16px; height:16px;"></i>
+          <span>استعادة الإعداد الافتراضي (مدرسة البيان)</span>
+        </button>
+      </form>
+    </div>
+  </div>
+
   <script src="mobile-db.js?v=2.0"></script>
   <script src="hijri_date.js?v=1.0"></script>
   <script src="mobile_bottom_nav.js?v=2.0"></script>
   <script src="firebase-client.js?v=5.0"></script>
-  <script src="settings.js?v=7.0"></script>
+  <script src="settings.js?v=8.0"></script>
 </body>
 </html>

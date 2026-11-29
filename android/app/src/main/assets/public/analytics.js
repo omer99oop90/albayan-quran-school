@@ -701,7 +701,11 @@ function unwrapFirebaseCollection(raw, prefix = "") {
 }
 
 async function buildServerlessAnalytics(year, month, requestedExamId, externalSignal = null) {
-  const rtdbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+  const rtdbBase = (
+    (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+      ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+      : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+  ).replace(/\/+$/, "");
   const normalizer = window.AlbayanDataNormalizer || null;
 
   // 1. Parallel fetch from Firebase RTDB (skip immediately if offline for 0ms fallback)

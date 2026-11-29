@@ -3,6 +3,14 @@
    الاتصال السحابي، بنك الأسئلة المدمج، التصحيح الفوري، وعرض النتيجة
 ==================================================== */
 
+function getExamSyncFbBase() {
+  return (
+    (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+      ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+      : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+  ).replace(/\/+$/, "");
+}
+
 window.diagnosticsState = {
   firebaseStatus: "checking",
   source: "instant_local",
@@ -337,7 +345,7 @@ async function submitExam(isAutoSubmit = false, forceSubmit = false) {
 
     // Push result to Firebase Realtime Database in background
     try {
-      fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/results.json", {
+      fetch(`${getExamSyncFbBase()}/results.json`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -771,7 +779,7 @@ async function fetchExamQuestionsWithFallback() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const fbActiveRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/active_exam.json", { signal: controller.signal });
+      const fbActiveRes = await fetch(`${getExamSyncFbBase()}/active_exam.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbActiveRes.ok) {
         const activeExam = await fbActiveRes.json();
@@ -819,7 +827,7 @@ async function fetchExamQuestionsWithFallback() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const fbExamsRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/exams.json", { signal: controller.signal });
+      const fbExamsRes = await fetch(`${getExamSyncFbBase()}/exams.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbExamsRes.ok) {
         const examsObj = await fbExamsRes.json();
@@ -873,7 +881,7 @@ async function fetchExamQuestionsWithFallback() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 1500);
-      const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/questions.json", { signal: controller.signal });
+      const fbRes = await fetch(`${getExamSyncFbBase()}/questions.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbRes.ok) {
         const raw = await fbRes.json();

@@ -3,7 +3,11 @@
  * WhatsApp UI Style – Blue Edition with Full Offline/Firebase/Server CRUD
  */
 
-const FB_RTDB_BASE = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+const FB_RTDB_BASE = (
+  (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+    ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+    : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+).replace(/\/+$/, "");
 
 // CSRF & Auth Headers Helper
 function getCsrfToken() {

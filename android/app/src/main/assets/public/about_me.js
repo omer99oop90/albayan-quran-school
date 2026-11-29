@@ -204,7 +204,11 @@ async function loadStudentRecordData() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3500);
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+      const fbBase = (
+        (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+          ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+          : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+      ).replace(/\/+$/, "");
       
       // Check cached students and circles (1 hour TTL)
       let cachedStudents = null;

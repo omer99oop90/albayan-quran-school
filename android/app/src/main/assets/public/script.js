@@ -119,7 +119,12 @@ document.addEventListener("DOMContentLoaded", async () => {
         try {
           const fbCtrl = new AbortController();
           const fbTid = setTimeout(() => fbCtrl.abort(), 1500);
-          const fbSetRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/settings.json", { signal: fbCtrl.signal });
+          const fbBase = (
+            (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
+              ? window.AlbayanFirebaseConfig.getDatabaseUrl()
+              : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app"
+          ).replace(/\/+$/, "");
+          const fbSetRes = await fetch(`${fbBase}/settings.json`, { signal: fbCtrl.signal });
           clearTimeout(fbTid);
           if (fbSetRes.ok) {
             settings = await fbSetRes.json();

@@ -32,6 +32,8 @@ document.addEventListener("DOMContentLoaded", async () => {
   initToggles();
   initRecordPeriodSettings();
   applyRecordPeriodPermissions();
+  initFirebaseConfigSettings();
+  applyFirebaseConfigPermissions();
   safeCreateIcons();
 
   try {
@@ -41,6 +43,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 
   applyRecordPeriodPermissions();
+  applyFirebaseConfigPermissions();
 
   // Silent background Firebase sync (no UI settings shown)
   runBackgroundCloudSync();
@@ -62,6 +65,7 @@ document.addEventListener("DOMContentLoaded", async () => {
       currentUserData = { ...(currentUserData || {}), ...e.detail };
     }
     applyRecordPeriodPermissions();
+    applyFirebaseConfigPermissions();
   });
 
   window.addEventListener("albayan:cycle-archived", () => {
@@ -1316,3 +1320,173 @@ function confirmLogout() {
 
 window.confirmLogout = confirmLogout;
 window.logout = confirmLogout;
+
+/* =========================================================================
+   11. Dynamic Firebase Configuration (Multi-School Setup - Admin & Supervisor)
+   ========================================================================= */
+function getFbConfigApi() {
+  return window.AlbayanFirebaseConfig || null;
+}
+
+function setFbTestStatusBox(msg, isOk) {
+  const box = document.getElementById("fbTestStatusBox");
+  if (!box) return;
+  if (!msg) {
+    box.style.display = "none";
+    box.textContent = "";
+    return;
+  }
+  box.textContent = msg;
+  box.className = `fb-test-status ${isOk ? "ok" : "err"}`;
+  box.style.display = "block";
+}
+
+function refreshFirebaseConfigUI() {
+  const api = getFbConfigApi();
+  if (!api) return;
+  const isCustom = api.isCustom();
+  const cfg = api.getConfig();
+
+  const badge = document.getElementById("firebaseConfigBadge");
+  if (badge) {
+    badge.textContent = isCustom ? "مخصّصة" : "الافتراضية";
+    badge.className = isCustom ? "row-badge-pill" : "row-badge-pill neutral";
+  }
+
+  const sub = document.getElementById("firebaseConfigSubtitle");
+  if (sub) {
+    try {
+      const host = new URL(cfg.databaseURL).hostname;
+      sub.textContent = isCustom ? `مربوطة بـ ${host}` : "تخصيص مفاتيح الربط لتشغيل التطبيق على مدرسة أخرى";
+    } catch (e) {
+      sub.textContent = "تخصيص مفاتيح الربط لتشغيل التطبيق على مدرسة أخرى";
+    }
+  }
+
+  const resetBtn = document.getElementById("btnResetFirebaseConfig");
+  if (resetBtn) {
+    resetBtn.style.display = isCustom ? "flex" : "none";
+  }
+}
+
+function applyFirebaseConfigPermissions() {
+  const canManage = canCurrentUserManageRecordSystem();
+  const row = document.getElementById("rowFirebaseConfig");
+  if (row) {
+    row.style.display = canManage ? "flex" : "none";
+  }
+  if (!canManage) {
+    const sheet = document.getElementById("sheet-firebase-config");
+    if (sheet && sheet.classList.contains("active")) {
+      closeSheet("sheet-firebase-config");
+    }
+  }
+  refreshFirebaseConfigUI();
+}
+
+function initFirebaseConfigSettings() {
+  refreshFirebaseConfigUI();
+}
+
+function openFirebaseConfigSheet() {
+  if (!canCurrentUserManageRecordSystem()) {
+    showAlert("تعديل إعدادات Firebase متاح للإدارة والمشرفين فقط.", false);
+    return;
+  }
+  const api = getFbConfigApi();
+  if (!api) return;
+  const cfg = api.getConfig();
+  const urlEl = document.getElementById("fbDatabaseUrlInput");
+  const keyEl = document.getElementById("fbApiKeyInput");
+  const projEl = document.getElementById("fbProjectIdInput");
+  if (urlEl) urlEl.value = cfg.databaseURL || "";
+  if (keyEl) keyEl.value = cfg.apiKey || "";
+  if (projEl) projEl.value = cfg.projectId || "";
+  setFbTestStatusBox("", true);
+  refreshFirebaseConfigUI();
+  openSheet("sheet-firebase-config");
+  safeCreateIcons();
+}
+
+async function testFirebaseConnectionFromSettings() {
+  const api = getFbConfigApi();
+  const urlEl = document.getElementById("fbDatabaseUrlInput");
+  const btn = document.getElementById("btnTestFirebaseConn");
+  if (!api || !urlEl) return;
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="spin" style="width:16px; height:16px;"></i><span>جاري الفحص...</span>`;
+    safeCreateIcons();
+  }
+
+  const res = await api.testConnection(urlEl.value);
+  if (res.databaseURL && urlEl) {
+    urlEl.value = res.databaseURL;
+  }
+  setFbTestStatusBox(res.message, res.ok);
+
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = `<i data-lucide="wifi" style="width:16px; height:16px;"></i><span>اختبار الاتصال</span>`;
+    safeCreateIcons();
+  }
+}
+
+function handleSaveFirebaseConfig(e) {
+  e.preventDefault();
+  if (!canCurrentUserManageRecordSystem()) {
+    showAlert("غير مصرح لك بتعديل إعدادات قاعدة البيانات.", false);
+    return;
+  }
+  const api = getFbConfigApi();
+  const urlEl = document.getElementById("fbDatabaseUrlInput");
+  const keyEl = document.getElementById("fbApiKeyInput");
+  const projEl = document.getElementById("fbProjectIdInput");
+  if (!api || !urlEl) return;
+
+  const res = api.saveConfig({
+    databaseURL: urlEl.value,
+    apiKey: keyEl ? keyEl.value : "",
+    projectId: projEl ? projEl.value : ""
+  });
+
+  if (!res.ok) {
+    setFbTestStatusBox(res.error || "تعذّر حفظ الإعدادات.", false);
+    return;
+  }
+
+  refreshFirebaseConfigUI();
+  if (res.urlChanged) {
+    closeSheet("sheet-firebase-config");
+    showAlert("تم حفظ قاعدة البيانات الجديدة، جاري الانتقال لشاشة الدخول...", true);
+    setTimeout(() => {
+      window.location.replace("login.html?school_switched=1");
+    }, 800);
+  } else {
+    closeSheet("sheet-firebase-config");
+    showAlert("تم تحديث مفاتيح Firebase بنجاح", true);
+  }
+}
+
+function resetFirebaseConfigFromSettings() {
+  if (!canCurrentUserManageRecordSystem()) return;
+  const api = getFbConfigApi();
+  if (!api) return;
+  const res = api.resetConfig();
+  refreshFirebaseConfigUI();
+  closeSheet("sheet-firebase-config");
+  if (res.urlChanged) {
+    showAlert("تمت استعادة قاعدة البيانات الافتراضية، جاري الانتقال لشاشة الدخول...", true);
+    setTimeout(() => {
+      window.location.replace("login.html?school_switched=1");
+    }, 800);
+  } else {
+    showAlert("تمت استعادة الإعدادات الافتراضية بنجاح", true);
+  }
+}
+
+window.openFirebaseConfigSheet = openFirebaseConfigSheet;
+window.testFirebaseConnectionFromSettings = testFirebaseConnectionFromSettings;
+window.handleSaveFirebaseConfig = handleSaveFirebaseConfig;
+window.resetFirebaseConfigFromSettings = resetFirebaseConfigFromSettings;
