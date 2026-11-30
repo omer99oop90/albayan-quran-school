@@ -1,7 +1,10 @@
 {
   "name": "albayan-student-app",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "تطبيق بيان الطالب - مدرسة البيان لتعليم القرآن الكريم",
+  "scripts": {
+    "test": "node tests/run_all.js"
+  },
   "devDependencies": {
     "@capacitor/cli": "^6.0.0",
     "@capacitor/core": "^6.0.0",

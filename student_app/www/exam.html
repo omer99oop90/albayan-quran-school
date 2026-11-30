@@ -2,30 +2,30 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.firebasedatabase.app https://*.firebaseio.com wss://*.firebaseio.com; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, viewport-fit=cover">
   <title>منصة اختبار الطلاب - مدرسة البيان لتعليم القرآن</title>
   <meta name="description" content="منصة الاختبار الإلكتروني الخاصة بمدرسة البيان لتعليم القرآن الكريم">
-  <script src="theme-init.js"></script>
+  <script src="theme-init.js?v=3.0"></script>
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="dark_theme.css">
-  <link rel="stylesheet" href="mobile_bottom_nav.css">
-  <!-- Lucide Icons -->
+  <link rel="stylesheet" href="dark_theme.css?v=2.3">
+  <link rel="stylesheet" href="student_tokens.css?v=1.0">
+  <!-- Lucide Icons (bundled offline) -->
   <script src="lucide.min.js"></script>
-  <script>if(typeof lucide==='undefined'){document.write('<script src="https://unpkg.com/lucide@latest"><\/script>');}</script>
   <style>
     /* ==========================================
-       STUDENT EXAM PAGE — PREMIUM DESIGN
+       STUDENT EXAM PAGE — UNIFIED DESIGN SYSTEM
     ========================================== */
     *,*::before,*::after { box-sizing: border-box; }
 
     body {
-      font-family: 'Cairo', 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: var(--bg, #f8fafc);
-      color: var(--text, #0f172a);
+      font-family: var(--font-student-sans, 'Cairo', 'Segoe UI', system-ui, -apple-system, sans-serif);
+      background: var(--portal-bg, #f8fafc);
+      color: var(--portal-text, #0f172a);
       min-height: 100vh;
+      min-height: 100dvh;
       margin: 0;
       padding: 0;
-      padding-bottom: 90px;
     }
 
     .bg-blob { display: none !important; }
@@ -33,31 +33,32 @@
     /* EXAM SHELL */
     .exam-shell {
       position: relative; z-index: 1;
-      max-width: 920px; margin: 0 auto; padding: 20px 16px 80px;
+      max-width: 940px; margin: 0 auto;
+      padding: 16px 14px var(--nav-safe-clearance, calc(88px + env(safe-area-inset-bottom, 0px)));
     }
 
     /* TOP STATUS BAR */
     .exam-topbar {
       display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      background: rgba(255,255,255,0.92); backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.8);
-      border-radius: 20px; padding: 14px 20px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-      margin-bottom: 20px; flex-wrap: wrap;
+      background: var(--portal-header-bg, rgba(255,255,255,0.94)); backdrop-filter: blur(12px);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 20px; padding: 14px 18px;
+      margin-bottom: 16px; flex-wrap: wrap;
     }
 
     .exam-topbar-brand {
       display: flex; align-items: center; gap: 12px;
+      min-width: 0; flex: 1 1 220px;
     }
     .exam-topbar-brand img {
-      width: 44px; height: 44px; object-fit: contain;
-      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.1));
+      width: 42px; height: 42px; object-fit: contain; flex-shrink: 0;
     }
+    .exam-topbar-brand-text { min-width: 0; }
     .exam-topbar-brand-text h1 {
-      margin: 0; font-size: 17px; font-weight: 800; color: #0f172a; line-height: 1.2;
+      margin: 0; font-size: 16.5px; font-weight: 800; color: var(--portal-text, #0f172a); line-height: 1.25;
     }
     .exam-topbar-brand-text p {
-      margin: 0; font-size: 12px; color: #64748b; font-weight: 500;
+      margin: 2px 0 0; font-size: 12px; color: var(--portal-text-muted, #64748b); font-weight: 600;
     }
 
     .exam-topbar-stats {
@@ -65,20 +66,27 @@
     }
 
     .stat-pill {
-      display: inline-flex; align-items: center; gap: 6px;
-      background: #f8fafc; border: 1px solid #e2e8f0;
-      border-radius: 50px; padding: 6px 14px;
-      font-size: 13px; font-weight: 700; color: #334155;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      background: var(--portal-bg, #f8fafc); border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 50px; padding: 6px 13px; min-height: 36px;
+      font-size: 12.5px; font-weight: 700; color: var(--portal-text, #334155);
       cursor: default; font-family: inherit;
     }
-    .stat-pill button, button.stat-pill {
+    button.stat-pill {
       cursor: pointer;
+      transition: border-color 0.2s ease, transform 0.15s ease, background-color 0.2s ease;
+    }
+    button.stat-pill:hover {
+      border-color: var(--student-primary, #2563eb);
+    }
+    button.stat-pill:active {
+      transform: scale(0.97);
     }
     .stat-pill.timer-pill {
       background: linear-gradient(135deg, #1e293b, #334155);
       color: #fff; border: none;
-      font-size: 16px; font-variant-numeric: tabular-nums;
-      letter-spacing: 1px;
+      font-size: 15px; font-variant-numeric: tabular-nums;
+      letter-spacing: 0.8px;
     }
     .stat-pill.timer-pill.urgent {
       background: linear-gradient(135deg, #dc2626, #b91c1c);
@@ -87,58 +95,62 @@
     @keyframes pulse-urgent {
       0%,100% { transform: scale(1); } 50% { transform: scale(1.04); }
     }
-    .stat-pill svg { width: 15px; height: 15px; }
+    .stat-pill svg { width: 15px; height: 15px; flex-shrink: 0; }
 
     /* STUDENT NAME INPUT CARD */
     .name-card {
-      background: rgba(255,255,255,0.95); backdrop-filter: blur(10px);
-      border: 1px solid rgba(255,255,255,0.8);
-      border-radius: 20px; padding: 20px 24px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-      margin-bottom: 20px;
+      background: var(--portal-card-bg, #ffffff); backdrop-filter: blur(10px);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 20px; padding: 18px 20px;
+      margin-bottom: 16px;
     }
     .name-card label {
       display: flex; align-items: center; gap: 7px;
-      font-size: 13px; font-weight: 800; color: #475569; margin-bottom: 10px;
+      font-size: 13px; font-weight: 800; color: var(--portal-text-muted, #475569); margin-bottom: 10px;
     }
     .name-input-wrap { position: relative; }
     .name-input-wrap input {
-      width: 100%; padding: 14px 18px 14px 48px;
-      border: 2px solid #e2e8f0; border-radius: 14px;
-      font-size: 16px; font-weight: 700; color: #0f172a;
-      background: #f8fafc; outline: none; transition: all 0.2s ease;
+      width: 100%; min-height: 48px; padding: 12px 16px 12px 46px;
+      border: 1.5px solid var(--portal-card-border, #e2e8f0); border-radius: 14px;
+      font-size: 15.5px; font-weight: 700; color: var(--portal-text, #0f172a);
+      background: var(--portal-bg, #f8fafc); outline: none; transition: all 0.2s ease;
       font-family: inherit;
     }
-    .name-input-wrap input:focus {
-      border-color: #2563eb; background: #fff;
-      box-shadow: 0 0 0 4px rgba(37,99,235,0.12);
+    .name-input-wrap input[readonly] {
+      opacity: 0.92;
+      cursor: default;
     }
-    .name-input-wrap input.valid { border-color: #22c55e; background: #f0fdf4; }
-    .name-input-wrap input.invalid { border-color: #ef4444; background: #fef2f2; }
+    .name-input-wrap input:focus {
+      border-color: var(--student-primary, #2563eb); background: var(--portal-card-bg, #fff);
+    }
+    .name-input-wrap input.valid { border-color: #22c55e; background: rgba(34, 197, 94, 0.08); }
+    .name-input-wrap input.invalid { border-color: #ef4444; background: rgba(239, 68, 68, 0.08); }
     .name-input-icon {
-      position: absolute; left: 16px; top: 50%; transform: translateY(-50%);
-      color: #94a3b8;
+      position: absolute; left: 15px; top: 50%; transform: translateY(-50%);
+      color: var(--portal-text-muted, #94a3b8); pointer-events: none;
     }
     .input-feedback {
-      margin-top: 8px; font-size: 13px; font-weight: 600; display: flex; align-items: center; gap: 6px;
+      margin-top: 8px; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px;
     }
     .input-feedback.valid { color: #16a34a; }
     .input-feedback.invalid { color: #dc2626; }
+    [data-theme="dark"] .input-feedback.valid { color: #4ade80; }
+    [data-theme="dark"] .input-feedback.invalid { color: #f87171; }
 
     /* PROGRESS BAR */
     .progress-card {
-      background: rgba(255,255,255,0.95);
-      border-radius: 20px; padding: 16px 24px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-      margin-bottom: 20px;
+      background: var(--portal-card-bg, #ffffff);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 20px; padding: 16px 20px;
+      margin-bottom: 16px;
     }
     .progress-header {
       display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;
     }
-    .progress-header span { font-size: 13px; font-weight: 700; color: #475569; }
-    .progress-header strong { font-size: 15px; font-weight: 800; color: #2563eb; }
+    .progress-header span { font-size: 13px; font-weight: 700; color: var(--portal-text-muted, #475569); }
+    .progress-header strong { font-size: 14.5px; font-weight: 800; color: var(--student-primary, #2563eb); }
     .progress-bar-track {
-      height: 10px; background: #f1f5f9; border-radius: 99px; overflow: hidden;
+      height: 10px; background: var(--portal-surface-subtle, #f1f5f9); border-radius: 99px; overflow: hidden;
     }
     .progress-bar-fill {
       height: 100%; background: linear-gradient(90deg, #1d4ed8, #2563eb);
@@ -148,24 +160,25 @@
     /* QUESTION NAVIGATOR */
     .q-navigator {
       display: flex; flex-wrap: wrap; gap: 8px;
-      background: rgba(255,255,255,0.9);
+      background: var(--portal-card-bg, #ffffff);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
       border-radius: 20px; padding: 16px 20px;
-      box-shadow: 0 4px 20px rgba(0,0,0,0.06);
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }
     .q-navigator-title {
-      width: 100%; font-size: 12px; font-weight: 800; color: #94a3b8; margin-bottom: 4px;
+      width: 100%; font-size: 12px; font-weight: 800; color: var(--portal-text-muted, #94a3b8); margin-bottom: 4px;
       display: flex; align-items: center; gap: 6px;
     }
     .q-nav-btn {
-      width: 34px; height: 34px; border-radius: 10px;
-      border: 2px solid #e2e8f0; background: #f8fafc; color: #64748b;
-      font-size: 12px; font-weight: 800; cursor: pointer; transition: all 0.15s ease;
+      width: 36px; height: 36px; border-radius: 10px;
+      border: 1.5px solid var(--portal-card-border, #e2e8f0);
+      background: var(--portal-bg, #f8fafc); color: var(--portal-text-muted, #64748b);
+      font-size: 12.5px; font-weight: 800; cursor: pointer; transition: all 0.15s ease;
       display: inline-flex; align-items: center; justify-content: center;
     }
-    .q-nav-btn:hover { border-color: #2563eb; color: #2563eb; background: #eff6ff; }
-    .q-nav-btn.answered { background: #2563eb; border-color: #2563eb; color: #fff; }
-    .q-nav-btn.current { border-color: #f59e0b; color: #d97706; background: #fffbeb; }
+    .q-nav-btn:hover { border-color: var(--student-primary, #2563eb); color: var(--student-primary, #2563eb); background: var(--student-primary-light); }
+    .q-nav-btn.answered { background: var(--student-primary, #2563eb); border-color: var(--student-primary, #2563eb); color: #fff; }
+    .q-nav-btn.current { border-color: #f59e0b; color: #d97706; background: var(--student-gold-light); }
 
     /* QUESTIONS AREA - ALWAYS FULLY VISIBLE & ACCESSIBLE */
     .questions-area { position: relative; min-height: 120px; }
@@ -173,71 +186,75 @@
 
     /* QUESTION CARDS */
     .question-card {
-      background: rgba(255,255,255,0.97); border: 1px solid #e2e8f0;
-      border-radius: 20px; padding: 24px; margin-bottom: 16px;
-      box-shadow: 0 2px 12px rgba(0,0,0,0.04); transition: box-shadow 0.2s ease;
+      background: var(--portal-card-bg, #ffffff); border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 20px; padding: 20px; margin-bottom: 14px;
+      transition: border-color 0.2s ease;
       scroll-margin-top: 80px;
     }
-    .question-card:hover { box-shadow: 0 4px 20px rgba(0,0,0,0.08); }
-    .question-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+    .question-card:hover { border-color: rgba(37, 99, 235, 0.35); }
+    .question-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
     .q-num-badge {
-      min-width: 36px; height: 36px; border-radius: 12px;
+      min-width: 34px; height: 34px; border-radius: 11px;
       background: linear-gradient(135deg, #1e3a8a, #2563eb);
       color: #fff; font-size: 14px; font-weight: 800;
       display: flex; align-items: center; justify-content: center;
-      flex-shrink: 0; box-shadow: 0 4px 12px rgba(37,99,235,0.3);
+      flex-shrink: 0;
     }
-    .q-text { font-size: 16px; font-weight: 700; color: #1e293b; line-height: 1.6; margin: 0; padding-top: 4px; }
+    .q-text { font-size: 15.5px; font-weight: 700; color: var(--portal-text, #1e293b); line-height: 1.6; margin: 0; padding-top: 3px; }
 
     .options { display: flex; flex-direction: column; gap: 10px; }
     .opt-label {
-      display: flex; align-items: center; gap: 12px;
-      padding: 12px 16px; border-radius: 14px;
-      border: 2px solid #e2e8f0; background: #f8fafc;
-      cursor: pointer; transition: all 0.15s ease; font-size: 14px; font-weight: 600; color: #334155;
+      display: flex; align-items: center; gap: 12px; min-height: 46px;
+      padding: 11px 15px; border-radius: 14px;
+      border: 1.5px solid var(--portal-card-border, #e2e8f0);
+      background: var(--portal-bg, #f8fafc);
+      cursor: pointer; transition: all 0.15s ease; font-size: 14px; font-weight: 600; color: var(--portal-text, #334155);
     }
-    .opt-label:hover { border-color: #93c5fd; background: #eff6ff; color: #1e40af; }
+    .opt-label:hover { border-color: var(--student-primary, #2563eb); background: var(--student-primary-light); color: var(--portal-text); }
     .opt-label input[type="radio"] { display: none; }
     .opt-radio-circle {
       width: 20px; height: 20px; border-radius: 50%;
-      border: 2px solid #cbd5e1; background: #fff;
+      border: 2px solid var(--portal-card-border, #cbd5e1); background: var(--portal-card-bg, #fff);
       flex-shrink: 0; transition: all 0.15s ease;
       display: flex; align-items: center; justify-content: center;
     }
-    .opt-label:has(input:checked) { border-color: #2563eb; background: #eff6ff; color: #1e40af; }
+    .opt-label:has(input:checked) { border-color: var(--student-primary, #2563eb); background: var(--student-primary-light); color: var(--student-primary-dark, #1e40af); font-weight: 700; }
     .opt-label:has(input:checked) .opt-radio-circle {
-      border-color: #2563eb; background: #2563eb;
-      box-shadow: 0 0 0 3px rgba(37,99,235,0.2);
+      border-color: var(--student-primary, #2563eb); background: var(--student-primary, #2563eb);
     }
     .opt-label:has(input:checked) .opt-radio-circle::after {
       content: ''; width: 8px; height: 8px; border-radius: 50%; background: #fff;
     }
 
-    .opt-label.correct { border-color: #22c55e !important; background: #f0fdf4 !important; color: #15803d !important; }
-    .opt-label.wrong { border-color: #ef4444 !important; background: #fef2f2 !important; color: #dc2626 !important; }
+    .opt-label.correct { border-color: #22c55e !important; background: rgba(34, 197, 94, 0.14) !important; color: #16a34a !important; }
+    .opt-label.wrong { border-color: #ef4444 !important; background: rgba(239, 68, 68, 0.14) !important; color: #ef4444 !important; }
+    [data-theme="dark"] .opt-label.correct { color: #4ade80 !important; }
+    [data-theme="dark"] .opt-label.wrong { color: #fca5a5 !important; }
 
     /* SUBMIT AREA */
     .submit-area {
-      background: rgba(255,255,255,0.95); border-radius: 20px;
-      padding: 24px; margin-top: 24px; box-shadow: 0 4px 20px rgba(0,0,0,0.06);
+      background: var(--portal-card-bg, #ffffff);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 20px; padding: 20px; margin-top: 18px;
       text-align: center;
     }
     .submit-btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-      padding: 16px 48px; border-radius: 16px;
+      padding: 15px 32px; border-radius: 16px; min-height: 52px;
       background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 50%, #2563eb 100%);
       color: #fff; border: none; cursor: pointer;
-      font-size: 17px; font-weight: 800; font-family: inherit;
-      box-shadow: 0 6px 24px rgba(37,99,235,0.35); transition: all 0.2s ease; width: 100%;
+      font-size: 16.5px; font-weight: 800; font-family: inherit;
+      transition: transform 0.18s ease, opacity 0.2s ease; width: 100%;
     }
-    .submit-btn:disabled { background: #94a3b8; box-shadow: none; cursor: not-allowed; }
+    .submit-btn:active:not(:disabled) { transform: scale(0.99); }
+    .submit-btn:disabled { background: #64748b; opacity: 0.65; cursor: not-allowed; }
 
     /* RESULT SCREEN */
     .result-screen {
-      display: none; background: #ffffff; border: 1.5px solid #cbd5e1;
-      border-radius: 24px; padding: 30px 24px;
-      box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.12);
-      margin-top: 24px; margin-bottom: 24px; position: relative; overflow: hidden;
+      display: none; background: var(--portal-card-bg, #ffffff);
+      border: 1.5px solid var(--portal-card-border, #cbd5e1);
+      border-radius: 24px; padding: 28px 22px;
+      margin-top: 20px; margin-bottom: 20px; position: relative; overflow: hidden;
     }
     .result-screen.visible { display: block !important; }
     .result-card-inner {
@@ -250,32 +267,63 @@
       display: flex; align-items: center; justify-content: center;
       margin: 0 auto 8px; color: #ffffff;
     }
-    .result-student-greeting { font-size: 20px; font-weight: 900; color: #0f172a; margin: 0 0 3px; }
-    .result-exam-subtitle { font-size: 13px; color: #64748b; margin: 0 0 14px; }
+    .result-icon-wrapper.fail-theme {
+      background: linear-gradient(135deg, #b91c1c 0%, #dc2626 100%);
+    }
+    .result-student-greeting { font-size: 20px; font-weight: 900; color: var(--portal-text, #0f172a); margin: 0 0 3px; }
+    .result-exam-subtitle { font-size: 13px; color: var(--portal-text-muted, #64748b); margin: 0 0 14px; }
     .result-score-container {
       display: flex; align-items: center; justify-content: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;
     }
     .result-score-ring {
-      background: #f8fafc; border: 1.5px solid #e2e8f0; border-radius: 16px;
+      background: var(--portal-bg, #f8fafc); border: 1.5px solid var(--portal-card-border, #e2e8f0); border-radius: 16px;
       padding: 6px 20px; display: inline-flex; align-items: baseline; gap: 6px;
     }
     .result-score-val {
-      font-size: 32px; font-weight: 900; color: #2563eb;
+      font-size: 32px; font-weight: 900; color: var(--student-primary, #2563eb);
     }
+    .result-score-val.fail-val { color: var(--student-danger, #dc2626); }
+    .result-score-sub { font-size: 12.5px; font-weight: 700; color: var(--portal-text-muted, #64748b); }
     .result-status-pill {
       display: inline-flex; align-items: center; gap: 6px; padding: 7px 16px;
-      border-radius: 9999px; font-size: 13px; font-weight: 800; background: #eff6ff;
-      color: #1d4ed8; border: 1px solid #bfdbfe;
+      border-radius: 9999px; font-size: 13px; font-weight: 800; background: var(--student-primary-light);
+      color: var(--student-primary-dark, #1d4ed8); border: 1px solid rgba(37, 99, 235, 0.3);
+    }
+    .result-status-pill.fail {
+      background: var(--student-danger-bg); color: var(--student-danger); border-color: var(--student-danger-border);
     }
     .compact-metrics-strip {
       display: grid; grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr;
-      align-items: center; background: #f8fafc; border: 1px solid #e2e8f0;
-      border-radius: 16px; padding: 10px 14px; width: 100%; margin-bottom: 14px;
+      align-items: center; background: var(--portal-bg, #f8fafc);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 16px; padding: 12px 14px; width: 100%; margin-bottom: 14px;
     }
-    .metric-cell { display: flex; flex-direction: column; align-items: center; text-align: center; }
-    .cell-label { font-size: 11px; font-weight: 700; color: #64748b; }
-    .cell-val { font-size: 17px; font-weight: 900; }
-    .cell-divider { width: 1px; height: 26px; background: #e2e8f0; }
+    .metric-cell { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 2px; }
+    .cell-label { font-size: 11px; font-weight: 700; color: var(--portal-text-muted, #64748b); }
+    .cell-val { font-size: 16.5px; font-weight: 900; }
+    .cell-divider { width: 1px; height: 26px; background: var(--portal-card-border, #e2e8f0); }
+
+    .result-quote-box {
+      margin: 14px 0; font-size: 13.5px; color: var(--portal-text-muted, #475569);
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+    }
+    .result-action-bar { margin-top: 10px; width: 100%; }
+    .wrong-review-trigger-btn {
+      width: 100%; min-height: 50px; padding: 12px 16px; border-radius: 14px;
+      border: 1px solid var(--portal-card-border, #cbd5e1);
+      background: var(--portal-bg, #f8fafc); color: var(--portal-text, #0f172a);
+      font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 10px;
+      font-family: inherit; transition: border-color 0.2s ease, background-color 0.2s ease;
+    }
+    .wrong-review-trigger-btn:hover { border-color: var(--student-primary, #2563eb); }
+    .wrong-count-pill {
+      padding: 4px 10px; border-radius: 50px; background: var(--student-danger-bg);
+      color: var(--student-danger); font-size: 12px;
+    }
+    .wrong-count-pill.perfect-score {
+      background: var(--student-emerald-light); color: #059669;
+    }
+    [data-theme="dark"] .wrong-count-pill.perfect-score { color: #6ee7b7; }
 
     /* Modals & Overlays */
     .presubmit-modal-overlay, .security-modal-overlay, .review-modal-overlay {
@@ -284,8 +332,88 @@
     }
     .presubmit-modal-overlay.active, .review-modal-overlay.active, .security-modal-overlay.active { display: flex !important; }
     .presubmit-modal-card, .review-modal-card, .security-modal-card {
-      background: #ffffff; border-radius: 24px; max-width: 580px; width: 100%;
-      padding: 24px; box-shadow: 0 25px 60px rgba(0,0,0,0.25);
+      background: var(--portal-card-bg, #ffffff);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      color: var(--portal-text, #0f172a);
+      border-radius: 24px; max-width: 580px; width: 100%;
+      padding: 22px; max-height: 90dvh; overflow-y: auto;
+    }
+    .exam-modal-close-btn {
+      width: 36px; height: 36px; min-height: 36px; border-radius: 10px;
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      background: var(--portal-bg, #f8fafc); color: var(--portal-text-muted, #64748b);
+      cursor: pointer; font-size: 16px; font-weight: 800;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .review-modal-summary-bar {
+      display: grid; grid-template-columns: 1fr auto 1fr auto 1fr;
+      align-items: center; background: var(--portal-bg, #f8fafc);
+      border: 1px solid var(--portal-card-border, #e2e8f0);
+      border-radius: 14px; padding: 10px 14px; margin-bottom: 16px; text-align: center;
+    }
+    .diag-row-box {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 10px 12px; background: var(--portal-bg, #f8fafc);
+      border-radius: 12px; border: 1px solid var(--portal-card-border, #e2e8f0);
+    }
+    .diag-row-label { color: var(--portal-text-muted, #64748b); font-weight: 700; }
+    .diag-row-val { color: var(--portal-text, #0f172a); font-weight: 800; }
+    .exam-modal-secondary-btn {
+      width: 100%; min-height: 46px; padding: 12px;
+      background: var(--portal-bg, #f1f5f9); color: var(--portal-text, #334155);
+      border: 1px solid var(--portal-card-border, #cbd5e1);
+      border-radius: 14px; font-weight: 800; cursor: pointer; font-family: inherit;
+    }
+
+    .exam-mode-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 11px 16px;
+      border-radius: 16px;
+      margin-bottom: 16px;
+      font-size: 13px;
+      font-weight: 700;
+    }
+    .exam-mode-banner.is-practice {
+      background: var(--student-gold-light);
+      border: 1px solid rgba(245, 158, 11, 0.4);
+      color: #92400e;
+    }
+    .exam-mode-banner.is-live {
+      background: var(--student-primary-light);
+      border: 1px solid rgba(37, 99, 235, 0.3);
+      color: var(--student-primary-dark);
+    }
+    [data-theme="dark"] .exam-mode-banner.is-practice { color: #fde68a; }
+    [data-theme="dark"] .exam-mode-banner.is-live { color: #93c5fd; }
+    .mode-pill-chip {
+      padding: 3px 10px;
+      border-radius: 99px;
+      background: rgba(16, 185, 129, 0.16);
+      border: 1px solid rgba(16, 185, 129, 0.35);
+      color: #047857;
+      font-size: 11.5px;
+      font-weight: 800;
+    }
+    [data-theme="dark"] .mode-pill-chip { color: #6ee7b7; }
+
+    @media (max-width: 540px) {
+      .exam-topbar { padding: 12px 14px; }
+      .question-card { padding: 16px 14px; border-radius: 18px; }
+      .compact-metrics-strip {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 10px;
+      }
+      .compact-metrics-strip .cell-divider { display: none; }
+      .compact-metrics-strip .metric-cell {
+        background: var(--portal-card-bg);
+        border: 1px solid var(--portal-card-border);
+        border-radius: 12px;
+        padding: 8px 6px;
+      }
     }
   </style>
 </head>
@@ -303,20 +431,27 @@
       </div>
 
       <div class="exam-topbar-stats">
-        <span class="stat-pill cloud-pill" id="cloudStatusPill" onclick="toggleDiagnosticsModal()" style="cursor:pointer;" title="اضغط لعرض حالة الاتصال والتشخيص">
+        <button type="button" class="stat-pill cloud-pill" id="cloudStatusPill" onclick="toggleDiagnosticsModal()" title="اضغط لعرض حالة الاتصال والتشخيص" aria-label="حالة الاتصال والتشخيص">
           <i data-lucide="cloud" id="cloudStatusIcon" style="width:14px;height:14px;color:#16a34a;"></i>
           <span id="cloudStatusText" style="font-size:12px;">فايربيس متصل</span>
-        </span>
+        </button>
         <span class="stat-pill">
-          <i data-lucide="help-circle" style="width:15px;height:15px;color:#2563eb;"></i>
+          <i data-lucide="help-circle" style="width:15px;height:15px;color:var(--student-primary, #2563eb);"></i>
           <span id="questionCount">0</span> سؤال
         </span>
+        <button type="button" class="stat-pill theme-toggle-pill" id="examThemeToggleBtn" onclick="toggleExamTheme()" title="تبديل المظهر الليلي / النهاري" aria-label="تبديل المظهر">
+          <i data-lucide="moon" id="examThemeIcon" style="width:15px;height:15px;color:var(--student-primary, #2563eb);"></i>
+          <span id="examThemeText">ليلي</span>
+        </button>
         <span class="stat-pill timer-pill" id="timerPill">
           <i data-lucide="clock" style="width:15px;height:15px;"></i>
           <span id="timerDisplay">20:00</span>
         </span>
       </div>
     </div>
+
+    <!-- EXAM MODE BANNER (LIVE EXAM VS PRACTICE MODE & DRAFT STATUS) -->
+    <div id="examModeBanner" class="exam-mode-banner" style="display:none;"></div>
 
     <!-- STUDENT NAME INPUT CARD -->
     <div class="name-card" id="nameCard">
@@ -418,17 +553,17 @@
         </div>
 
         <!-- Quranic Inspiring Note -->
-        <div class="result-quote-box" style="margin: 14px 0; font-size: 13.5px; color: #475569; display: flex; align-items: center; justify-content: center; gap: 8px;">
-          <i data-lucide="book-open" style="width:16px;height:16px;color:#2563eb;"></i>
+        <div class="result-quote-box">
+          <i data-lucide="book-open" style="width:16px;height:16px;color:var(--student-primary, #2563eb);"></i>
           <span>﴿وَقُل رَّبِّ زِدْنِي عِلْمًا﴾ — مدرسة البيان لتعليم القرآن الكريم</span>
         </div>
 
         <!-- Action Review Helper (Wrong Answers Modal Trigger) -->
-        <div class="result-action-bar" style="margin-top: 10px; width: 100%;">
-          <button type="button" class="wrong-review-trigger-btn" id="openWrongReviewBtn" onclick="openWrongAnswersModal()" style="width:100%; padding:14px; border-radius:14px; border:1px solid #cbd5e1; background:#f8fafc; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:10px; font-family:inherit;">
-            <i data-lucide="alert-circle" id="reviewBtnIcon" style="width:18px;height:18px;color:#dc2626;"></i>
+        <div class="result-action-bar">
+          <button type="button" class="wrong-review-trigger-btn" id="openWrongReviewBtn" onclick="openWrongAnswersModal()">
+            <i data-lucide="alert-circle" id="reviewBtnIcon" style="width:18px;height:18px;color:var(--student-danger, #dc2626);"></i>
             <span id="wrongReviewBtnText">مراجعة الأسئلة الخاطئة والتصحيح</span>
-            <span class="wrong-count-pill" id="wrongCountPill" style="padding:4px 10px; border-radius:50px; background:#fee2e2; color:#dc2626; font-size:12px;">0 أخطاء</span>
+            <span class="wrong-count-pill" id="wrongCountPill">0 أخطاء</span>
           </button>
         </div>
       </div>
@@ -469,34 +604,34 @@
               <i data-lucide="file-x-2" style="width:24px;height:24px;"></i>
             </div>
             <div>
-              <h3 class="review-modal-title" id="reviewModalTitle" style="margin:0;font-size:17px;font-weight:800;color:#0f172a;">مراجعة الأسئلة الخاطئة والتصحيح</h3>
-              <p class="review-modal-subtitle" id="reviewModalSubtitle" style="margin:2px 0 0;font-size:12px;color:#64748b;">تفاصيل الإجابات التي تحتاج مراجعة مع حلها النموذجي المعتمد</p>
+              <h3 class="review-modal-title" id="reviewModalTitle" style="margin:0;font-size:17px;font-weight:800;">مراجعة الأسئلة الخاطئة والتصحيح</h3>
+              <p class="review-modal-subtitle" id="reviewModalSubtitle" style="margin:2px 0 0;font-size:12px;">تفاصيل الإجابات التي تحتاج مراجعة مع حلها النموذجي المعتمد</p>
             </div>
           </div>
-          <button type="button" class="review-modal-close-btn" onclick="closeWrongAnswersModal()" title="إغلاق النافذة" style="background:none;border:none;cursor:pointer;font-size:18px;color:#64748b;font-weight:bold;">✕</button>
+          <button type="button" class="exam-modal-close-btn" onclick="closeWrongAnswersModal()" title="إغلاق النافذة" aria-label="إغلاق نافذة المراجعة">✕</button>
         </div>
 
-        <div class="review-modal-summary-bar" id="reviewModalSummaryBar" style="display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:10px 14px;margin-bottom:16px;text-align:center;">
+        <div class="review-modal-summary-bar" id="reviewModalSummaryBar">
           <div>
-            <span style="font-size:11px;font-weight:700;color:#64748b;display:block;">الأسئلة الخاطئة</span>
-            <span style="font-size:16px;font-weight:900;color:#dc2626;" id="modalWrongCount">0</span>
+            <span class="diag-row-label" style="font-size:11px;display:block;">الأسئلة الخاطئة</span>
+            <span style="font-size:16px;font-weight:900;color:var(--student-danger, #dc2626);" id="modalWrongCount">0</span>
           </div>
-          <div style="width:1px;height:24px;background:#e2e8f0;"></div>
+          <div style="width:1px;height:24px;background:var(--portal-card-border, #e2e8f0);"></div>
           <div>
-            <span style="font-size:11px;font-weight:700;color:#64748b;display:block;">الإجابات الصحيحة</span>
-            <span style="font-size:16px;font-weight:900;color:#16a34a;" id="modalCorrectCount">0</span>
+            <span class="diag-row-label" style="font-size:11px;display:block;">الإجابات الصحيحة</span>
+            <span style="font-size:16px;font-weight:900;color:var(--student-emerald, #16a34a);" id="modalCorrectCount">0</span>
           </div>
-          <div style="width:1px;height:24px;background:#e2e8f0;"></div>
+          <div style="width:1px;height:24px;background:var(--portal-card-border, #e2e8f0);"></div>
           <div>
-            <span style="font-size:11px;font-weight:700;color:#64748b;display:block;">نسبة الإتقان</span>
-            <span style="font-size:16px;font-weight:900;color:#2563eb;" id="modalPercent">0%</span>
+            <span class="diag-row-label" style="font-size:11px;display:block;">نسبة الإتقان</span>
+            <span style="font-size:16px;font-weight:900;color:var(--student-primary, #2563eb);" id="modalPercent">0%</span>
           </div>
         </div>
 
         <div class="review-modal-body" id="reviewModalBody" style="max-height:380px;overflow-y:auto;padding-right:4px;"></div>
 
         <div class="review-modal-footer" style="margin-top:16px;">
-          <button type="button" class="review-modal-action-btn" onclick="closeWrongAnswersModal()" style="width:100%;padding:12px;background:linear-gradient(135deg, #1e3a8a, #2563eb);color:#fff;border:none;border-radius:14px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-family:inherit;">
+          <button type="button" class="review-modal-action-btn" onclick="closeWrongAnswersModal()" style="width:100%;min-height:46px;padding:12px;background:linear-gradient(135deg, #1e3a8a, #2563eb);color:#fff;border:none;border-radius:14px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-family:inherit;">
             <i data-lucide="check" style="width:16px;height:16px;"></i>
             <span>إغلاق نافذة المراجعة</span>
           </button>
@@ -507,18 +642,18 @@
     <!-- ANTI-CHEAT DUPLICATE SESSION SECURITY MODAL -->
     <div id="duplicateSessionModal" class="security-modal-overlay">
       <div class="security-modal-card">
-        <div class="security-badge-icon" style="margin:0 auto 12px;width:56px;height:56px;border-radius:50%;background:#fee2e2;color:#dc2626;display:flex;align-items:center;justify-content:center;">
+        <div class="security-badge-icon" style="margin:0 auto 12px;width:56px;height:56px;border-radius:50%;background:var(--student-danger-bg);color:var(--student-danger);display:flex;align-items:center;justify-content:center;">
           <i data-lucide="shield-alert" style="width:32px;height:32px;"></i>
         </div>
-        <h3 style="margin:0 0 10px;font-size:18px;font-weight:800;text-align:center;color:#0f172a;">🚫 تنبيه: محاولة إعادة تسجيل مرفوضة!</h3>
-        <div style="display:flex;align-items:center;justify-content:center;gap:6px;background:#f8fafc;border-radius:10px;padding:8px 12px;margin-bottom:14px;font-size:13px;font-weight:700;color:#475569;">
-          <i data-lucide="user-x" style="width:16px;height:16px;color:#dc2626;"></i>
+        <h3 style="margin:0 0 10px;font-size:18px;font-weight:800;text-align:center;">🚫 تنبيه: محاولة إعادة تسجيل مرفوضة!</h3>
+        <div class="diag-row-box" style="justify-content:center;margin-bottom:14px;font-size:13px;font-weight:700;">
+          <i data-lucide="user-x" style="width:16px;height:16px;color:var(--student-danger);"></i>
           <span id="dupStudentName">اسم الطالب</span>
         </div>
-        <p style="font-size:13.5px;color:#475569;line-height:1.6;margin-bottom:16px;text-align:center;">
+        <p style="font-size:13.5px;color:var(--portal-text-muted, #475569);line-height:1.6;margin-bottom:16px;text-align:center;">
           لقد تم تسجيل وتثبيت درجتك السابقة في هذا الاختبار، ويُمنع تكرار المحاولات لضمان النزاهة والعدالة.
         </p>
-        <button type="button" onclick="closeDuplicateSessionModal()" style="width:100%;padding:12px;background:#f1f5f9;color:#334155;border:1px solid #cbd5e1;border-radius:14px;font-weight:800;cursor:pointer;font-family:inherit;">
+        <button type="button" class="exam-modal-secondary-btn" onclick="closeDuplicateSessionModal()">
           إغلاق والرجوع
         </button>
       </div>
@@ -575,37 +710,37 @@
 
     <!-- DIAGNOSTICS MODAL -->
     <div id="diagnosticsModal" class="presubmit-modal-overlay" onclick="if(event.target===this) toggleDiagnosticsModal()" style="display:none;">
-      <div class="presubmit-modal-card" style="max-width:440px;background:#ffffff;border-radius:24px;padding:24px;box-shadow:0 25px 60px rgba(0,0,0,0.25);">
+      <div class="presubmit-modal-card" style="max-width:440px;">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
-          <h3 style="margin:0;font-size:17px;font-weight:800;color:#0f172a;display:flex;align-items:center;gap:8px;">
-            <i data-lucide="activity" style="color:#2563eb;width:20px;height:20px;"></i>
+          <h3 style="margin:0;font-size:17px;font-weight:800;display:flex;align-items:center;gap:8px;">
+            <i data-lucide="activity" style="color:var(--student-primary, #2563eb);width:20px;height:20px;"></i>
             لوحة التشخيص الذاتي للاختبار
           </h3>
-          <button onclick="toggleDiagnosticsModal()" style="background:none;border:none;cursor:pointer;font-size:18px;color:#64748b;font-weight:bold;">✕</button>
+          <button type="button" class="exam-modal-close-btn" onclick="toggleDiagnosticsModal()" aria-label="إغلاق لوحة التشخيص">✕</button>
         </div>
         <div style="display:flex;flex-direction:column;gap:10px;font-size:13.5px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-            <span style="color:#64748b;font-weight:700;">حالة الاتصال السحابي:</span>
+          <div class="diag-row-box">
+            <span class="diag-row-label">حالة الاتصال السحابي:</span>
             <strong id="diagFirebaseStatus" style="color:#16a34a;">🟢 متصل بنجاح</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-            <span style="color:#64748b;font-weight:700;">مصدر الأسئلة المعروضة:</span>
-            <strong id="diagQuestionsSource" style="color:#2563eb;">سحابي (Firebase RTDB)</strong>
+          <div class="diag-row-box">
+            <span class="diag-row-label">مصدر الأسئلة المعروضة:</span>
+            <strong id="diagQuestionsSource" style="color:var(--student-primary, #2563eb);">سحابي (Firebase RTDB)</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-            <span style="color:#64748b;font-weight:700;">عدد الأسئلة الجاهزة:</span>
-            <strong id="diagQuestionsCount" style="color:#0f172a;">0 أسئلة</strong>
+          <div class="diag-row-box">
+            <span class="diag-row-label">عدد الأسئلة الجاهزة:</span>
+            <strong id="diagQuestionsCount" class="diag-row-val">0 أسئلة</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-            <span style="color:#64748b;font-weight:700;">طالب الجلسة:</span>
-            <strong id="diagStudentName" style="color:#0f172a;">-</strong>
+          <div class="diag-row-box">
+            <span class="diag-row-label">طالب الجلسة:</span>
+            <strong id="diagStudentName" class="diag-row-val">-</strong>
           </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:#f8fafc;border-radius:12px;border:1px solid #e2e8f0;">
-            <span style="color:#64748b;font-weight:700;">معرف الاختبار النشط:</span>
-            <strong id="diagExamId" style="color:#475569;">exams_3</strong>
+          <div class="diag-row-box">
+            <span class="diag-row-label">معرف الاختبار النشط:</span>
+            <strong id="diagExamId" class="diag-row-label">exams_3</strong>
           </div>
         </div>
-        <button onclick="reloadExamQuestions(true)" style="margin-top:16px;width:100%;padding:12px;background:linear-gradient(135deg, #1e3a8a, #2563eb);color:#fff;border:none;border-radius:14px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-family:inherit;">
+        <button type="button" onclick="reloadExamQuestions(true)" style="margin-top:16px;width:100%;min-height:46px;padding:12px;background:linear-gradient(135deg, #1e3a8a, #2563eb);color:#fff;border:none;border-radius:14px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-family:inherit;">
           <i data-lucide="refresh-cw" style="width:16px;height:16px;"></i>
           إعادة فحص وتحديث الأسئلة الآن
         </button>
@@ -615,13 +750,14 @@
   </div>
 
   <script src="hijri_date.js"></script>
-  <script src="matching_engine.js"></script>
+  <script src="student_common.js?v=2.0"></script>
+  <script src="matching_engine.js?v=2.0"></script>
   <script src="exam_timer.js"></script>
-  <script src="exam_questions.js"></script>
+  <script src="exam_questions.js?v=3.0"></script>
   <script src="albayan_dialog.js?v=1.0"></script>
-  <script src="exam_sync.js"></script>
-  <script src="script.js"></script>
-  <script src="student_nav.js"></script>
+  <script src="exam_sync.js?v=3.0"></script>
+  <script src="script.js?v=3.0"></script>
+  <script src="student_nav.js?v=2.0"></script>
   <script>
     document.addEventListener("DOMContentLoaded", () => {
       try {
@@ -629,9 +765,11 @@
         const sName = u.student_name || u.username;
         if (sName) {
           const input = document.getElementById("studentInput");
-          if (input && !input.value) {
+          if (input) {
             input.value = sName;
-            if (typeof onNameInput === 'function') onNameInput();
+            input.readOnly = true;
+            input.setAttribute("aria-readonly", "true");
+            if (typeof onNameInput === 'function') onNameInput(true);
           }
         }
       } catch(e) {}

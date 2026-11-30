@@ -45,12 +45,9 @@
   // Preload Albayan Mobile DB for offline-first capabilities
   try {
     if (!window.AlbayanLocalDB && typeof document !== 'undefined' && !document.getElementById('albayan-mobile-db-script')) {
-      var isStandalone = window.location.protocol === 'file:' || 
-                          window.location.origin.includes('capacitor://') || 
-                          (window.location.hostname === 'localhost' && (!window.location.port || window.location.port === '80'));
       var dbScript = document.createElement('script');
       dbScript.id = 'albayan-mobile-db-script';
-      dbScript.src = isStandalone ? 'mobile-db.js?v=9.0' : '/static/mobile-db.js?v=9.0';
+      dbScript.src = 'mobile-db.js?v=2.0';
       document.head.appendChild(dbScript);
     }
 
@@ -58,13 +55,8 @@
       if (!document.querySelector('link[rel="manifest"]')) {
         var manifestLink = document.createElement('link');
         manifestLink.rel = 'manifest';
-        manifestLink.href = '/static/manifest.json';
+        manifestLink.href = 'manifest.json';
         document.head.appendChild(manifestLink);
-      }
-      if ('serviceWorker' in navigator && window.location.protocol.startsWith('http')) {
-        window.addEventListener('load', function() {
-          navigator.serviceWorker.register('/static/sw.js').catch(function() {});
-        });
       }
     }
   } catch(e) {}
@@ -178,41 +170,41 @@
       optimizeInputsProjectWide();
 
       window.safeCreateIcons();
-      setTimeout(window.safeCreateIcons, 60);
-      setTimeout(window.safeCreateIcons, 300);
-      setTimeout(window.safeCreateIcons, 1000);
 
-      // Mutation Observer to auto-render dynamic icons and optimize newly added inputs injected into DOM
+      // Mutation Observer scoped strictly to mutated nodes (prevents full-DOM Lucide/input re-scans)
       try {
         var debounceTimer = null;
+        var pendingIconRoots = new Set();
+        var flushPendingIcons = function() {
+          pendingIconRoots.forEach(function(target) {
+            if (target && (target === document.body || document.body.contains(target))) {
+              window.safeCreateIcons({ root: target });
+            }
+          });
+          pendingIconRoots.clear();
+        };
+
         var observer = new MutationObserver(function(mutations) {
-          var hasLucide = false;
-          var hasInputs = false;
           for (var i = 0; i < mutations.length; i++) {
             var mut = mutations[i];
             if (mut.addedNodes && mut.addedNodes.length > 0) {
               for (var j = 0; j < mut.addedNodes.length; j++) {
                 var node = mut.addedNodes[j];
-                if (node.nodeType === 1) { // ELEMENT_NODE
+                if (node && node.nodeType === 1) {
                   if (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || (node.querySelector && node.querySelector('input, textarea'))) {
-                    hasInputs = true;
+                    optimizeInputsProjectWide(node);
                   }
-                  if (node.hasAttribute && node.hasAttribute('data-lucide')) {
-                    hasLucide = true;
-                  }
-                  if (node.querySelector && node.querySelector('[data-lucide]')) {
-                    hasLucide = true;
+                  if ((node.hasAttribute && node.hasAttribute('data-lucide')) || (node.querySelector && node.querySelector('[data-lucide]'))) {
+                    var rootTarget = node.tagName === 'I' ? (node.parentElement || document.body) : node;
+                    pendingIconRoots.add(rootTarget);
                   }
                 }
               }
             }
           }
-          if (hasInputs) {
-            optimizeInputsProjectWide();
-          }
-          if (hasLucide) {
+          if (pendingIconRoots.size > 0) {
             clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(window.safeCreateIcons, 20);
+            debounceTimer = setTimeout(flushPendingIcons, 20);
           }
         });
         observer.observe(document.body || document.documentElement, { childList: true, subtree: true });
@@ -221,7 +213,6 @@
 
     window.addEventListener("load", function() {
       optimizeInputsProjectWide();
-      window.safeCreateIcons();
     });
   }
 
@@ -306,16 +297,7 @@
 
         if (isCapacitor) {
           var routeMap = {
-            '/': 'circles.html',
-            '/circles': 'circles.html',
-            '/roster': 'roster.html',
-            '/admin': 'admin.html',
-            '/analytics': 'analytics.html',
-            '/certificates': 'certificates.html',
-            '/users': 'users.html',
-            '/more': 'more.html',
-            '/settings': 'settings.html',
-            '/student_cv': 'student_cv.html',
+            '/': 'mymark.html',
             '/mymark': 'mymark.html',
             '/about_me': 'about_me.html',
             '/about-me': 'about_me.html',
@@ -324,24 +306,12 @@
             '/student-settings': 'student_settings.html',
             '/login': 'login.html'
           };
-          try {
-            var u = JSON.parse(localStorage.getItem('albayan_logged_user') || '{}');
-            if (u && u.role === 'student') {
-              routeMap['/'] = 'mymark.html';
-              routeMap['/circles'] = 'mymark.html';
-              routeMap['/roster'] = 'mymark.html';
-            }
-          } catch(e) {}
           var cleanHref = href.split('?')[0];
           var query = href.includes('?') ? '?' + href.split('?')[1] : '';
           if (routeMap[cleanHref]) {
             e.preventDefault();
             var target = routeMap[cleanHref];
-            // If already on the same page, don't re-navigate
             if (window.location.pathname.endsWith(target) || window.location.href.includes(target)) {
-              if (target === 'circles.html' && typeof window.closeCircleRoster === 'function') {
-                window.closeCircleRoster();
-              }
               window.scrollTo({ top: 0, behavior: 'smooth' });
               return;
             }
@@ -352,74 +322,260 @@
     }
   })();
 
-  // 5. Intelligent Mobile Hardware & Gesture Back Button Handling
+  // 4b. Dynamic Multi-School Firebase Config Engine (Student App)
+  (function initAlbayanFirebaseConfig() {
+    var STORAGE_KEY = 'albayan_custom_firebase_config';
+    var DEFAULT_CONFIG = {
+      apiKey: 'AIzaSyD3Ny43iSx0-ftK1OmZY5cQIK8rc-wfPwc',
+      authDomain: 'bayan-56e77.firebaseapp.com',
+      projectId: 'bayan-56e77',
+      storageBucket: 'bayan-56e77.firebasestorage.app',
+      messagingSenderId: '310709127497',
+      appId: '1:310709127497:web:814ade60c1c18ac785f298',
+      databaseURL: 'https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app'
+    };
+
+    var PRESERVED_KEYS = {
+      albayan_custom_firebase_config: true,
+      appTheme: true,
+      theme: true,
+      appFontFamily: true,
+      albayan_default_font_migrated_v2: true,
+      appCustomFontData: true,
+      appCustomFontFormat: true,
+      appCustomFontName: true,
+      appCustomFontSize: true
+    };
+
+    function normalizeDatabaseUrl(raw) {
+      var s = String(raw || '').trim();
+      if (!s) return '';
+      if (!/^https?:\/\//i.test(s)) {
+        s = 'https://' + s;
+      }
+      s = s.replace(/\/+(?:[a-z0-9_-]+)?\.json(?:\?.*)?$/i, '');
+      s = s.replace(/\/+$/, '');
+      try {
+        var parsed = new URL(s);
+        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+        if (!parsed.hostname || parsed.hostname.indexOf('.') === -1) return '';
+        return parsed.origin + (parsed.pathname && parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '');
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function deriveProjectIdFromUrl(dbUrl) {
+      try {
+        var host = new URL(dbUrl).hostname || '';
+        if (!host) return '';
+        return (host.split('.')[0] || '').replace(/-default-rtdb$/i, '').trim();
+      } catch (e) {
+        return '';
+      }
+    }
+
+    function getStoredCustom() {
+      try {
+        var raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        var parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== 'object') return null;
+        var normUrl = normalizeDatabaseUrl(parsed.databaseURL);
+        if (!normUrl) return null;
+        return {
+          databaseURL: normUrl,
+          apiKey: String(parsed.apiKey || '').trim(),
+          projectId: String(parsed.projectId || '').trim()
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function isCustom() {
+      var custom = getStoredCustom();
+      return !!(custom && custom.databaseURL && custom.databaseURL !== DEFAULT_CONFIG.databaseURL);
+    }
+
+    function getConfig() {
+      var custom = getStoredCustom();
+      if (!custom || custom.databaseURL === DEFAULT_CONFIG.databaseURL) {
+        return Object.assign({}, DEFAULT_CONFIG, {
+          apiKey: (custom && custom.apiKey) ? custom.apiKey : DEFAULT_CONFIG.apiKey,
+          projectId: (custom && custom.projectId) ? custom.projectId : DEFAULT_CONFIG.projectId
+        });
+      }
+      var pid = custom.projectId || deriveProjectIdFromUrl(custom.databaseURL);
+      return {
+        apiKey: custom.apiKey || '',
+        authDomain: pid ? (pid + '.firebaseapp.com') : '',
+        projectId: pid,
+        storageBucket: pid ? (pid + '.firebasestorage.app') : '',
+        messagingSenderId: '',
+        appId: '',
+        databaseURL: custom.databaseURL
+      };
+    }
+
+    function getDatabaseUrl() {
+      return getConfig().databaseURL;
+    }
+
+    function clearStudentSchoolCache() {
+      try {
+        var keys = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (k && !PRESERVED_KEYS[k]) keys.push(k);
+        }
+        for (var j = 0; j < keys.length; j++) localStorage.removeItem(keys[j]);
+      } catch (e) {}
+      try { sessionStorage.clear(); } catch (e) {}
+      try {
+        if (typeof indexedDB !== 'undefined' && typeof indexedDB.deleteDatabase === 'function') {
+          indexedDB.deleteDatabase('AlbayanOfflineDB');
+        }
+      } catch (e) {}
+    }
+
+    function saveConfig(input) {
+      var normUrl = normalizeDatabaseUrl(input && input.databaseURL);
+      if (!normUrl) {
+        return { ok: false, error: 'يرجى إدخال رابط قاعدة بيانات Firebase صحيح.' };
+      }
+      var prevUrl = getDatabaseUrl();
+      var payload = {
+        databaseURL: normUrl,
+        apiKey: String((input && input.apiKey) || '').trim(),
+        projectId: String((input && input.projectId) || '').trim()
+      };
+      if (normUrl === DEFAULT_CONFIG.databaseURL && !payload.apiKey && !payload.projectId) {
+        try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      } else {
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(payload)); } catch (e) {}
+      }
+      var urlChanged = prevUrl !== normUrl;
+      if (urlChanged) clearStudentSchoolCache();
+      return { ok: true, urlChanged: urlChanged, config: getConfig() };
+    }
+
+    function resetConfig() {
+      var prevUrl = getDatabaseUrl();
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      var urlChanged = prevUrl !== DEFAULT_CONFIG.databaseURL;
+      if (urlChanged) clearStudentSchoolCache();
+      return { ok: true, urlChanged: urlChanged, config: getConfig() };
+    }
+
+    async function testConnection(candidateUrl) {
+      var normUrl = normalizeDatabaseUrl(candidateUrl || getDatabaseUrl());
+      if (!normUrl) {
+        return { ok: false, status: 0, message: 'صيغة رابط قاعدة البيانات غير صالحة.' };
+      }
+      try {
+        var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var tid = ctrl ? setTimeout(function() { ctrl.abort(); }, 5500) : null;
+        var res = await fetch(normUrl + '/students.json?shallow=true', {
+          signal: ctrl ? ctrl.signal : undefined,
+          cache: 'no-store'
+        });
+        if (tid) clearTimeout(tid);
+        if (res.ok) {
+          var data = await res.json().catch(function() { return null; });
+          var hasStudents = !!(data && typeof data === 'object' && Object.keys(data).length > 0);
+          return {
+            ok: true,
+            status: res.status,
+            isEmpty: !hasStudents,
+            databaseURL: normUrl,
+            message: hasStudents
+              ? 'تم الاتصال بنجاح — قاعدة بيانات المدرسة نشطة ومتصلة.'
+              : 'تم الاتصال بنجاح — قاعدة البيانات متصلة (لم يُضف طلاب بعد).'
+          };
+        }
+        if (res.status === 401 || res.status === 403) {
+          return { ok: false, status: res.status, databaseURL: normUrl, message: 'الرابط موجود لكن قواعد الأمان تمنع القراءة.' };
+        }
+        if (res.status === 404) {
+          return { ok: false, status: res.status, databaseURL: normUrl, message: 'قاعدة البيانات غير موجودة (404).' };
+        }
+        return { ok: false, status: res.status, databaseURL: normUrl, message: 'تعذّر الاتصال (رمز: ' + res.status + ').' };
+      } catch (err) {
+        return { ok: false, status: 0, databaseURL: normUrl, message: 'تعذّر الوصول إلى الخادم، تحقق من الاتصال بالإنترنت.' };
+      }
+    }
+
+    window.AlbayanFirebaseConfig = {
+      STORAGE_KEY: STORAGE_KEY,
+      getConfig: getConfig,
+      getDefaultConfig: function() { return Object.assign({}, DEFAULT_CONFIG); },
+      getDatabaseUrl: getDatabaseUrl,
+      isCustom: isCustom,
+      normalizeDatabaseUrl: normalizeDatabaseUrl,
+      saveConfig: saveConfig,
+      resetConfig: resetConfig,
+      clearStudentSchoolCache: clearStudentSchoolCache,
+      testConnection: testConnection
+    };
+  })();
+
+  // 4c. Student-Only Route & Session Guard
+  (function enforceStudentSessionGuard() {
+    if (typeof window === 'undefined') return;
+    var path = (window.location.pathname || window.location.href || '').toLowerCase();
+    var isPublic = path.indexOf('login') !== -1 || path.endsWith('/index.html') || path === '/' || path === '';
+    if (isPublic) return;
+    try {
+      var raw = localStorage.getItem('albayan_logged_user');
+      var u = raw ? JSON.parse(raw) : null;
+      if (!u || !u.logged_in || (!u.student_name && !u.username) || (u.role && u.role !== 'student')) {
+        window.location.replace('login.html');
+      }
+    } catch (e) {
+      window.location.replace('login.html');
+    }
+  })();
+
+  // 5. Intelligent Mobile Hardware & Gesture Back Button Handling (Student App Only)
   window.albayanHandleBack = function() {
     try {
-      // A. Check for open modals, dialogs, bottom sheets, or overlays
       var modalSelectors = [
-        '#cellPopover',
-        '.swal2-container',
-        '.modal.show',
-        '.modal.active',
-        '.modal[style*="display: block"]',
-        '.modal[style*="display: flex"]',
-        '.dialog-overlay.active',
-        '.bottom-sheet.active',
-        '#moreBottomNavSheet.active',
-        '#periodFilterDropdown',
-        '#createCircleModal',
-        '#addStudentModal',
-        '#studentDetailsModal',
+        '#answersBreakdownModal',
+        '#wrongAnswersModal',
+        '#preSubmitModal',
+        '#diagnosticsModal',
+        '#duplicateSessionModal',
         '#floatingAuthModal',
-        '#bulkAccompanyingSelectModal'
+        '#loginFbModal',
+        '.albayan-dialog-overlay.active',
+        '.portal-modal-overlay[style*="display: flex"]',
+        '.presubmit-modal-overlay.active',
+        '.review-modal-overlay.active',
+        '.security-modal-overlay.active'
       ];
 
       for (var i = 0; i < modalSelectors.length; i++) {
         var elements = document.querySelectorAll(modalSelectors[i]);
         for (var j = elements.length - 1; j >= 0; j--) {
           var el = elements[j];
-          if (el && el.offsetParent !== null && window.getComputedStyle(el).display !== 'none') {
-            if (typeof window.closeModal === 'function' && el.id) {
-              window.closeModal(el.id);
-              return true;
+          var computed = window.getComputedStyle ? window.getComputedStyle(el).display : el.style.display;
+          if (el && computed !== 'none') {
+            el.classList.remove('show', 'active', 'open');
+            if (el.id !== 'floatingAuthModal' && el.id !== 'loginFbModal' && el.style) {
+              el.style.display = 'none';
             }
-            if (typeof window.hidePopover === 'function' && el.id === 'cellPopover') {
-              window.hidePopover();
-              return true;
+            if (el.id === 'floatingAuthModal' || el.id === 'loginFbModal') {
+              el.style.display = 'none';
             }
-            if (el.classList.contains('swal2-container') && window.Swal) {
-              window.Swal.close();
-              return true;
-            }
-            var closeBtn = el.querySelector('.btn-close, .close-modal, [data-dismiss="modal"], .modal-close');
-            if (closeBtn) {
-              closeBtn.click();
-              return true;
-            }
-            el.classList.remove('show', 'active');
-            el.style.display = 'none';
             return true;
           }
         }
       }
 
-      // B. In circles.html, check if circle roster section is visible
-      var rosterSection = document.getElementById('circleRosterSection');
-      if (rosterSection && rosterSection.style.display !== 'none' && rosterSection.style.display !== '') {
-        var isSingleTeacher = window.currentUserData && 
-                              (window.currentUserData.role === 'teacher' || window.currentUserData.role === 'معلم') && 
-                              window.currentUserData.teacher_circles_count === 1;
-        if (!isSingleTeacher && typeof window.closeCircleRoster === 'function') {
-          window.closeCircleRoster();
-          return true;
-        }
-      }
-
-      // C. Sub-pages back navigation to previous page or circles.html
       var path = (window.location.pathname || '').toLowerCase();
-      var isRoot = path.endsWith('circles.html') ||
+      var isRoot = path.endsWith('mymark.html') ||
                    path.endsWith('login.html') ||
-                   path.endsWith('/public/index.html') ||
                    path.endsWith('/index.html') ||
                    path === '/' ||
                    path === '';
@@ -429,12 +585,11 @@
           window.history.back();
           return true;
         } else {
-          window.location.href = 'circles.html';
+          window.location.href = 'mymark.html';
           return true;
         }
       }
 
-      // On root page with nothing open -> return false (allows Android to handle double-back exit)
       return false;
     } catch(err) {
       console.warn("albayanHandleBack error:", err);

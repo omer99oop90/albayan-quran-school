@@ -495,7 +495,7 @@ button .lucide-icon, button .lucide, .menu-item .lucide-icon, .menu-item .lucide
 .matching-line-halo {
   pointer-events: none !important;
   transition: stroke-width 0.15s ease, opacity 0.2s ease;
-  filter: none !important;);
+  filter: none !important;
 }
 
 .matching-col {

@@ -124,25 +124,47 @@ function calculateRecordTotal(rec) {
   return { total, percentage, pctClass, attendance, activity };
 }
 
+function setRecordsSyncBanner(message = "", showRetry = false) {
+  const banner = document.getElementById("recordsSyncBanner");
+  if (!banner) return;
+  if (!message) {
+    banner.style.display = "none";
+    banner.innerHTML = "";
+    return;
+  }
+  const retryHtml = showRetry
+    ? `<button type="button" class="portal-sync-retry-btn" onclick="loadStudentRecordData(true)"><i data-lucide="refresh-cw" style="width:13px;height:13px;"></i><span>إعادة المحاولة</span></button>`
+    : "";
+  banner.innerHTML = `<span>${escapeHtml(message)}</span>${retryHtml}`;
+  banner.style.display = "flex";
+  if (window.lucide) lucide.createIcons({ root: banner });
+}
+
 // Fetch all student record data on load (Instant SWR: Local Cache 0ms -> Silent Background Sync)
-async function loadStudentRecordData() {
+async function loadStudentRecordData(forceManual = false) {
   const loadingOverlay = document.getElementById("portalLoading");
+  const refreshBtn = document.getElementById("refreshRecordsBtn");
   const hideLoading = () => { if (loadingOverlay) loadingOverlay.style.display = "none"; };
   const safetyTimeout = setTimeout(hideLoading, 2500);
+
+  if (refreshBtn && forceManual) {
+    refreshBtn.disabled = true;
+  }
+  setRecordsSyncBanner("");
 
   // 1. Immediately read and display locally cached results if present (0ms offline speed)
   let localCache = null;
   try {
     localCache = JSON.parse(localStorage.getItem('albayan_student_records_cache') || 'null');
-    if (localCache && typeof localCache === "object") {
+    if (localCache && typeof localCache === "object" && !forceManual) {
       studentRecordsState = localCache;
       renderRecordsUI(localCache);
       hideLoading();
     }
   } catch (e) { }
 
-  // If no cache at all, only then show overlay while initial fetching
-  if (!studentRecordsState && loadingOverlay) {
+  // If no cache at all or manual refresh without loaded view, show overlay
+  if ((!studentRecordsState || forceManual) && loadingOverlay) {
     loadingOverlay.style.display = "flex";
   }
 
@@ -151,248 +173,195 @@ async function loadStudentRecordData() {
     cachedUser = JSON.parse(localStorage.getItem('albayan_logged_user') || '{}');
   } catch (e) { }
   const studentName = (cachedUser.student_name || cachedUser.display_name || cachedUser.username || "طالب البيان").trim();
-  const cachedStudentId = cachedUser.student_id || cachedUser.id || null;
+  const fbBase = typeof getStudentFbBase === "function"
+    ? getStudentFbBase()
+    : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
 
   let fetchedData = null;
+  let networkFailed = false;
 
-  // 2. Try fetching from server endpoint (skip or fast-timeout on mobile/serverless)
-  const isMobileApp = !!(window.Capacitor || window.location.protocol === 'file:');
-  // 2. Direct Cloud pull via Firebase Realtime Database with smart caching (Serverless Architecture)
-
-  // 3. Fallback: Direct Firebase Realtime Database fetch with entity caching
+  // 2. Direct Cloud pull via Firebase Realtime Database using hydrated profile & strict student isolation
   if (!fetchedData) {
     try {
+      if (forceManual) {
+        try {
+          localStorage.removeItem("albayan_student_portal_students");
+          localStorage.removeItem("albayan_student_portal_circles");
+        } catch (e) {}
+      }
+      const profilePromise = typeof hydrateStudentProfile === "function"
+        ? hydrateStudentProfile(cachedUser, fbBase).catch(() => null)
+        : Promise.resolve(null);
+
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3500);
-      const fbBase = "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
-
-      // Check cached students and circles (1 hour TTL)
-      let cachedStudents = null;
-      let cachedCircles = null;
-      try {
-        const cs = JSON.parse(localStorage.getItem('albayan_student_portal_students') || 'null');
-        if (cs && cs.data && (Date.now() - cs.time < 3600000)) cachedStudents = cs.data;
-        const cc = JSON.parse(localStorage.getItem('albayan_student_portal_circles') || 'null');
-        if (cc && cc.data && (Date.now() - cc.time < 3600000)) cachedCircles = cc.data;
-      } catch (e) { }
-
-      const fetchPromises = [
-        fetch(`${fbBase}/student_records.json`, { signal: controller.signal }).catch(() => null)
-      ];
-      if (!cachedStudents) fetchPromises.push(fetch(`${fbBase}/students.json`, { signal: controller.signal }).catch(() => null));
-      if (!cachedCircles) fetchPromises.push(fetch(`${fbBase}/circles.json`, { signal: controller.signal }).catch(() => null));
-
-      const responses = await Promise.all(fetchPromises);
+      const [recordsRes, settingsRes, profile] = await Promise.all([
+        fetch(`${fbBase}/student_records.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${fbBase}/settings.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        profilePromise
+      ]);
       clearTimeout(timeoutId);
 
-      const recordsRes = responses[0];
-      let respIdx = 1;
-      let studentsRaw = cachedStudents;
-      if (!cachedStudents) {
-        const sRes = responses[respIdx++];
-        if (sRes && sRes.ok) {
-          studentsRaw = await sRes.json();
-          try { localStorage.setItem('albayan_student_portal_students', JSON.stringify({ time: Date.now(), data: studentsRaw })); } catch (e) { }
-        }
-      }
-      let circlesRaw = cachedCircles;
-      if (!cachedCircles) {
-        const cRes = responses[respIdx++];
-        if (cRes && cRes.ok) {
-          circlesRaw = await cRes.json();
-          try { localStorage.setItem('albayan_student_portal_circles', JSON.stringify({ time: Date.now(), data: circlesRaw })); } catch (e) { }
-        }
+      if (!recordsRes || !recordsRes.ok) {
+        networkFailed = true;
       }
 
-      let recordsRaw = recordsRes && recordsRes.ok ? await recordsRes.json() : null;
+      const recordsRaw = recordsRes && recordsRes.ok ? await recordsRes.json() : null;
+      const settingsRaw = settingsRes && settingsRes.ok ? await settingsRes.json().catch(() => null) : null;
+      const cycleCfg = settingsRaw && (settingsRaw.record_period_config || settingsRaw) ? (settingsRaw.record_period_config || settingsRaw) : null;
+      const activePeriodType = (cycleCfg && (cycleCfg.periodType || cycleCfg.period_type)) || "monthly";
+      const activeHijriYear = (cycleCfg && (cycleCfg.yearNumber || cycleCfg.cycleIndex))
+        ? (window.HijriDate ? window.HijriDate.getCurrentHijriYear() : 1448)
+        : (window.HijriDate ? window.HijriDate.getCurrentHijriYear() : 1448);
 
-      let studentObj = null;
-      let studentId = null;
-      let circleId = null;
-      let circleName = (localCache && localCache.student && localCache.student.circle_name) || "مدرسة البيان لتعليم القرآن";
-      let teacherName = (localCache && localCache.student && localCache.student.teacher_name) || "كادر التحفيظ";
+      const studentId = (profile && profile.id) || cachedUser.student_id || cachedUser.id || null;
+      const resolvedName = (profile && profile.name) || studentName;
+      const circleId = (profile && profile.circle_id) || cachedUser.circle_id || null;
+      const circleName = (profile && profile.circle_name) || (localCache && localCache.student && localCache.student.circle_name) || "مدرسة البيان لتعليم القرآن";
+      const teacherName = (profile && profile.teacher_name) || (localCache && localCache.student && localCache.student.teacher_name) || "كادر التحفيظ";
 
-      // Match student
-      if (studentsRaw && typeof studentsRaw === "object") {
-        const sList = Array.isArray(studentsRaw) ? studentsRaw : Object.values(studentsRaw);
-        studentObj = sList.find(s => s && isNameMatch(s.name || s.student_name, studentName));
-        if (studentObj) {
-          studentId = studentObj.id || studentObj.local_id;
-          circleId = studentObj.circle_id;
-        }
-      }
-
-      // Match circle
-      if (circlesRaw && typeof circlesRaw === "object") {
-        const cList = Array.isArray(circlesRaw) ? circlesRaw : Object.values(circlesRaw);
-        let circleObj = null;
-        if (circleId) {
-          circleObj = cList.find(c => c && (c.id == circleId || c.local_id == circleId));
-        }
-        if (!circleObj && studentObj) {
-          circleObj = cList.find(c => c && c.name && studentObj.circle_name && c.name === studentObj.circle_name);
-        }
-        if (circleObj) {
-          circleName = circleObj.name || circleName;
-          teacherName = circleObj.teacher_name || circleObj.teacher || teacherName;
-        }
-      }
-
-      // Match & build records
+      // Match & build records with strict student isolation (never substring leaks)
       if (recordsRaw && typeof recordsRaw === "object") {
-        const rList = Array.isArray(recordsRaw) ? recordsRaw.filter(Boolean) : Object.entries(recordsRaw).map(([k, v]) => ({ cloud_id: k, ...(v || {}) }));
+        const rList = Array.isArray(recordsRaw)
+          ? recordsRaw.filter(Boolean)
+          : Object.entries(recordsRaw).map(([k, v]) => ({ cloud_id: k, ...(v || {}) }));
 
-        const matchedRecords = rList.filter(r => {
-          if (!r || typeof r !== "object") return false;
-          if (studentId && (r.student_id == studentId || r.local_student_id == studentId)) return true;
-          if (r.student_name && isNameMatch(r.student_name, studentName)) return true;
-          if (r.name && isNameMatch(r.name, studentName)) return true;
-          return false;
+        const matchedRecords = rList.filter(r =>
+          typeof doesRecordBelongToStudent === "function"
+            ? doesRecordBelongToStudent(r, { ...cachedUser, student_id: studentId, student_name: resolvedName })
+            : (!isRecordDeleted?.(r) && isNameMatch(r.student_name || r.name || "", resolvedName))
+        );
+
+        const periodMap = new Map();
+        matchedRecords.forEach(r => {
+          const norm = typeof window.normalizeArabicPeriod === 'function'
+            ? window.normalizeArabicPeriod(r.month, r.year, r.period_type || activePeriodType)
+            : { normMonth: String(r.month || '').trim(), normYear: String(r.year || activeHijriYear).trim(), normPeriodType: String(r.period_type || activePeriodType).trim() };
+          const pKey = `${norm.normPeriodType}_${norm.normYear}_${norm.normMonth}`;
+          const existing = periodMap.get(pKey);
+          if (!existing) {
+            periodMap.set(pKey, { ...r, _raw_candidates: [r] });
+          } else {
+            const timeA = new Date(r.updated_at || r.created_at || 0).getTime();
+            const timeB = new Date(existing.updated_at || existing.created_at || 0).getTime();
+            const newer = (timeA >= timeB) ? r : existing;
+            const older = (timeA >= timeB) ? existing : r;
+            const merged = { ...older, ...newer };
+            const rubricFields = [
+              'memo_grade', 'memo_pages', 'from_surah', 'from_ayah', 'to_surah', 'to_ayah',
+              'rev_grade', 'rev_pages', 'sard_pages', 'rev_from_surah', 'rev_from_ayah', 'rev_to_surah', 'rev_to_ayah',
+              'absent_days', 'activity_mark', 'fiqh', 'tafsir', 'adhkar', 'seerah', 'notes'
+            ];
+            rubricFields.forEach(field => {
+              const valNew = newer[field];
+              const valOld = older[field];
+              const hasNew = valNew !== undefined && valNew !== null && valNew !== "" && valNew !== 0;
+              const hasOld = valOld !== undefined && valOld !== null && valOld !== "" && valOld !== 0;
+              if (!hasNew && hasOld) merged[field] = valOld;
+            });
+            periodMap.set(pKey, merged);
+          }
         });
 
-        if (matchedRecords.length > 0) {
-          // Reconcile and deduplicate records by normalized period (period_type, year, month)
-          // Uses Disjoint Field-Level Merging with Provenance & Conflict Tracking
-          const periodMap = new Map();
-          matchedRecords.forEach(r => {
-            const norm = typeof window.normalizeArabicPeriod === 'function'
-              ? window.normalizeArabicPeriod(r.month, r.year, r.period_type)
-              : { normMonth: String(r.month || '').trim(), normYear: String(r.year || '1448').trim(), normPeriodType: String(r.period_type || 'monthly').trim() };
-            const pKey = `${norm.normPeriodType}_${norm.normYear}_${norm.normMonth}`;
-            const existing = periodMap.get(pKey);
-            if (!existing) {
-              periodMap.set(pKey, { ...r, _raw_candidates: [r] });
-            } else {
-              const timeA = new Date(r.updated_at || r.created_at || 0).getTime();
-              const timeB = new Date(existing.updated_at || existing.created_at || 0).getTime();
-              const newer = (timeA >= timeB) ? r : existing;
-              const older = (timeA >= timeB) ? existing : r;
+        const uniqueRecords = Array.from(periodMap.values());
+        uniqueRecords.sort((a, b) => {
+          const yA = parseInt(String(a.year || '').replace(/\D/g, '') || 0, 10);
+          const yB = parseInt(String(b.year || '').replace(/\D/g, '') || 0, 10);
+          if (yA !== yB) return yB - yA;
+          const idA = parseInt(a.id || a.local_id || 0, 10);
+          const idB = parseInt(b.id || b.local_id || 0, 10);
+          return idB - idA;
+        });
 
-              // 1. Start with newer base
-              const merged = { ...older, ...newer };
+        const formattedRecords = uniqueRecords.map((r, idx) => {
+          let mp = r.memo_pages || 0;
+          if (!mp && r.from_surah && r.to_surah) {
+            mp = calculateClientPages(r.from_surah, r.from_ayah, r.to_surah, r.to_ayah);
+          }
+          let rp = r.rev_pages || 0;
+          if (!rp && r.rev_from_surah && r.rev_to_surah) {
+            rp = calculateClientPages(r.rev_from_surah, r.rev_from_ayah, r.rev_to_surah, r.rev_to_ayah);
+          }
 
-              // 2. Disjoint field merge: preserve non-empty rubric fields from older if absent in newer
-              const rubricFields = [
-                'memo_grade', 'memo_pages', 'from_surah', 'from_ayah', 'to_surah', 'to_ayah',
-                'rev_grade', 'rev_pages', 'sard_pages', 'rev_from_surah', 'rev_from_ayah', 'rev_to_surah', 'rev_to_ayah',
-                'absent_days', 'activity_mark', 'fiqh', 'tafsir', 'adhkar', 'seerah', 'notes'
-              ];
-              const conflicts = [];
-              rubricFields.forEach(field => {
-                const valNew = newer[field];
-                const valOld = older[field];
-                const hasNew = valNew !== undefined && valNew !== null && valNew !== "" && valNew !== 0;
-                const hasOld = valOld !== undefined && valOld !== null && valOld !== "" && valOld !== 0;
-
-                if (!hasNew && hasOld) {
-                  merged[field] = valOld; // Preserve disjoint non-empty field
-                } else if (hasNew && hasOld && String(valNew).trim() !== String(valOld).trim()) {
-                  conflicts.push({
-                    field: field,
-                    candidateNew: valNew,
-                    candidateOld: valOld,
-                    newerSource: newer.cloud_id || newer.id,
-                    olderSource: older.cloud_id || older.id
-                  });
-                }
-              });
-
-              merged._conflicts = (existing._conflicts || []).concat(conflicts);
-              merged._raw_candidates = (existing._raw_candidates || [existing]).concat([r]);
-              periodMap.set(pKey, merged);
-            }
-          });
-
-          const uniqueRecords = Array.from(periodMap.values());
-
-          // Sort newest first by year/id
-          uniqueRecords.sort((a, b) => {
-            const yA = parseInt(String(a.year || '').replace(/\D/g, '') || 0, 10);
-            const yB = parseInt(String(b.year || '').replace(/\D/g, '') || 0, 10);
-            if (yA !== yB) return yB - yA;
-            const idA = parseInt(a.id || a.local_id || 0, 10);
-            const idB = parseInt(b.id || b.local_id || 0, 10);
-            return idB - idA;
-          });
-
-          const formattedRecords = uniqueRecords.map((r, idx) => {
-            let mp = r.memo_pages || 0;
-            if (!mp && r.from_surah && r.to_surah) {
-              mp = calculateClientPages(r.from_surah, r.from_ayah, r.to_surah, r.to_ayah);
-            }
-            let rp = r.rev_pages || 0;
-            if (!rp && r.rev_from_surah && r.rev_to_surah) {
-              rp = calculateClientPages(r.rev_from_surah, r.rev_from_ayah, r.rev_to_surah, r.rev_to_ayah);
-            }
-
-            return {
-              id: r.id || r.local_id || (idx + 1),
-              month: r.month || "غير محدد",
-              year: r.year || (window.HijriDate ? window.HijriDate.getCurrentHijriYear() : 1448),
-              from_surah: r.from_surah || "",
-              from_ayah: r.from_ayah || 1,
-              to_surah: r.to_surah || "",
-              to_ayah: r.to_ayah || 1,
-              memo_pages: mp,
-              memo_grade: r.memo_grade || "ممتاز",
-              rev_from_surah: r.rev_from_surah || "",
-              rev_from_ayah: r.rev_from_ayah || 1,
-              rev_to_surah: r.rev_to_surah || "",
-              rev_to_ayah: r.rev_to_ayah || 1,
-              rev_pages: rp,
-              rev_grade: r.rev_grade || "ممتاز",
-              sard_pages: r.sard_pages || 0,
-              fiqh: r.fiqh || 0,
-              tafsir: r.tafsir || 0,
-              adhkar: r.adhkar || 0,
-              seerah: r.seerah || 0,
-              activity_mark: r.activity_mark || 0,
-              absent_days: r.absent_days || 0,
-              exam_grade: r.exam_grade || "ممتاز",
-              notes: r.notes || ""
-            };
-          });
-
-          fetchedData = {
-            success: true,
-            student: {
-              id: studentId,
-              name: studentName,
-              circle_id: circleId,
-              circle_name: circleName,
-              teacher_name: teacherName
-            },
-            records: formattedRecords
+          return {
+            id: r.id || r.local_id || (idx + 1),
+            month: r.month || "غير محدد",
+            year: r.year || activeHijriYear,
+            from_surah: r.from_surah || "",
+            from_ayah: r.from_ayah || 1,
+            to_surah: r.to_surah || "",
+            to_ayah: r.to_ayah || 1,
+            memo_pages: mp,
+            memo_grade: (r.memo_grade !== undefined && r.memo_grade !== null && String(r.memo_grade).trim() !== "") ? r.memo_grade : "غير محدد",
+            rev_from_surah: r.rev_from_surah || "",
+            rev_from_ayah: r.rev_from_ayah || 1,
+            rev_to_surah: r.rev_to_surah || "",
+            rev_to_ayah: r.rev_to_ayah || 1,
+            rev_pages: rp,
+            rev_grade: (r.rev_grade !== undefined && r.rev_grade !== null && String(r.rev_grade).trim() !== "") ? r.rev_grade : "غير محدد",
+            sard_pages: r.sard_pages || 0,
+            fiqh: r.fiqh || 0,
+            tafsir: r.tafsir || 0,
+            adhkar: r.adhkar || 0,
+            seerah: r.seerah || 0,
+            activity_mark: r.activity_mark || 0,
+            absent_days: r.absent_days || 0,
+            exam_grade: (r.exam_grade !== undefined && r.exam_grade !== null && String(r.exam_grade).trim() !== "") ? r.exam_grade : "لم يختبر بعد",
+            notes: r.notes || ""
           };
-        }
+        });
+
+        fetchedData = {
+          success: true,
+          period_type: activePeriodType,
+          student: {
+            id: studentId,
+            name: resolvedName,
+            circle_id: circleId,
+            circle_name: circleName,
+            teacher_name: teacherName
+          },
+          records: formattedRecords
+        };
       }
     } catch (e) {
+      networkFailed = true;
       console.warn("Direct Firebase records fetch error:", e);
     }
   }
+
+  clearTimeout(safetyTimeout);
 
   // 4. Save and Render
   if (fetchedData) {
     studentRecordsState = fetchedData;
     try {
       localStorage.setItem('albayan_student_records_cache', JSON.stringify(fetchedData));
+      localStorage.setItem('albayan_last_seen_records_count', String((fetchedData.records || []).length));
     } catch (e) { }
     renderRecordsUI(fetchedData);
-  } else if (!studentRecordsState) {
-    // 5. If no network and no cache, render initial clean state
-    const emptyState = {
-      success: true,
-      student: {
-        name: studentName,
-        circle_name: "مدرسة البيان لتعليم القرآن",
-        teacher_name: "كادر التحفيظ"
-      },
-      records: []
-    };
-    studentRecordsState = emptyState;
-    renderRecordsUI(emptyState);
+    setRecordsSyncBanner("");
+  } else {
+    if (networkFailed) {
+      setRecordsSyncBanner("تعذّر تحديث السجل من السحابة حالياً — يتم عرض أحدث نسخة محفوظة.", true);
+    }
+    if (!studentRecordsState) {
+      // 5. If no network and no cache, render initial clean state
+      const emptyState = {
+        success: true,
+        student: {
+          name: studentName,
+          circle_name: "مدرسة البيان لتعليم القرآن",
+          teacher_name: "كادر التحفيظ"
+        },
+        records: []
+      };
+      studentRecordsState = emptyState;
+      renderRecordsUI(emptyState);
+    }
   }
 
+  if (refreshBtn) refreshBtn.disabled = false;
   if (loadingOverlay) loadingOverlay.style.display = "none";
 }
 
@@ -803,13 +772,15 @@ function renderQuranRecordsTable() {
 
   // 1. Mobile Feed Cards HTML
   const cardsHtml = filtered.map(rec => {
-    const memoSurah = (rec.from_surah && rec.to_surah)
+    const memoSurahRaw = (rec.from_surah && rec.to_surah)
       ? `من ${rec.from_surah} (${rec.from_ayah || 1}) إلى ${rec.to_surah} (${rec.to_ayah || 1})`
       : (rec.from_surah ? `من ${rec.from_surah} (${rec.from_ayah || 1})` : "—");
+    const memoSurah = escapeHtml(memoSurahRaw);
 
-    const revSurah = (rec.rev_from_surah && rec.rev_to_surah)
+    const revSurahRaw = (rec.rev_from_surah && rec.rev_to_surah)
       ? `من ${rec.rev_from_surah} (${rec.rev_from_ayah || 1}) إلى ${rec.rev_to_surah} (${rec.rev_to_ayah || 1})`
       : (rec.rev_from_surah ? `من ${rec.rev_from_surah} (${rec.rev_from_ayah || 1})` : "—");
+    const revSurah = escapeHtml(revSurahRaw);
 
     const memoObj = formatMemoMark(rec.memo_grade);
     const revObj = formatRevMark(rec.rev_grade);
@@ -842,7 +813,17 @@ function renderQuranRecordsTable() {
       ? `<span class="grade-tag excellent"><i data-lucide="check" style="width:11px; height:11px;"></i> بدون غياب</span>`
       : `<span class="grade-tag warning"><i data-lucide="alert-circle" style="width:11px; height:11px;"></i> غياب ${absentDays} يوم</span>`;
 
-    const hijriDateLabel = formatHijriMonthYear(rec);
+    const hijriDateLabel = escapeHtml(formatHijriMonthYear(rec));
+
+    const teacherNoteRaw = rec.notes ? String(rec.notes).trim() : "";
+    const teacherNoteHtml = teacherNoteRaw ? `
+          <div class="record-teacher-note-box">
+            <div class="record-note-header">
+              <i data-lucide="message-square-quote" style="width:13px; height:13px;"></i>
+              <span>ملاحظة المحفظ</span>
+            </div>
+            <div class="record-note-body">${escapeHtml(teacherNoteRaw)}</div>
+          </div>` : "";
 
     return `
       <div class="mobile-record-card">
@@ -907,6 +888,8 @@ function renderQuranRecordsTable() {
           </div>
         </div>
 
+        ${teacherNoteHtml}
+
         <!-- قسم المجموع الكلي والنسبة المئوية للمجموع -->
         <div class="record-score-summary-box">
           <div class="record-score-item">
@@ -943,16 +926,83 @@ function renderQuranRecordsTable() {
   if (window.lucide) lucide.createIcons();
 }
 
-// Print Full Quranic Record Report
-function printStudentFullRecord() {
-  if (!studentRecordsState) return;
+function buildStudentRecordPlainSummary() {
+  if (!studentRecordsState) return "";
   const student = studentRecordsState.student || {};
   const records = studentRecordsState.records || [];
-  const stName = student.name || "الطالب";
-  const circleName = student.circle_name || "مدرسة البيان لتعليم القرآن";
-  const teacherName = student.teacher_name || "كادر التحفيظ";
+  const lines = [
+    `📖 سجل المتابعة القرآني — مدرسة البيان لتعليم القرآن الكريم`,
+    `الطالب: ${student.name || "الطالب"}`,
+    `الحلقة: ${student.circle_name || "حلقة قرآنية"} | المحفظ: ${student.teacher_name || "كادر التحفيظ"}`,
+    `----------------------------------------`
+  ];
+  if (records.length === 0) {
+    lines.push("لا توجد سجلات متابعة مسجلة حتى الآن.");
+  } else {
+    records.forEach((r, idx) => {
+      const tot = calculateRecordTotal(r);
+      const period = formatHijriMonthYear(r);
+      const memoRange = r.from_surah ? `${r.from_surah} (${r.from_ayah || 1}) - ${r.to_surah || r.from_surah}` : "—";
+      const revRange = r.rev_from_surah ? `${r.rev_from_surah} (${r.rev_from_ayah || 1}) - ${r.rev_to_surah || r.rev_from_surah}` : "—";
+      lines.push(`${idx + 1}. ${period}`);
+      lines.push(`   الحفظ: ${memoRange} | الدرجة: ${r.memo_grade || "غير محدد"}`);
+      lines.push(`   المراجعة: ${revRange} | الدرجة: ${r.rev_grade || "غير محدد"}`);
+      lines.push(`   المجموع: ${tot.total}/200 (${tot.percentage}%) | الغياب: ${Number(r.absent_days) || 0} يوم`);
+      if (r.notes) lines.push(`   ملاحظة المحفظ: ${r.notes}`);
+    });
+  }
+  return lines.join("\n");
+}
+
+async function exportOrShareStudentRecord() {
+  if (!studentRecordsState) return;
+  const summaryText = buildStudentRecordPlainSummary();
+  const title = `سجل المتابعة القرآني - ${(studentRecordsState.student && studentRecordsState.student.name) || "الطالب"}`;
+
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title, text: summaryText });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      if (window.AlbayanDialog && window.AlbayanDialog.alert) {
+        await window.AlbayanDialog.alert("تم نسخ ملخص سجلك القرآني إلى الحافظة بنجاح، يمكنك مشاركته أو حفظه.", "تصدير السجل", "success");
+        return;
+      }
+    } catch (e) {}
+  }
+
+  if (!window.IS_CAPACITOR_APP) {
+    printStudentFullRecord();
+  } else if (window.AlbayanDialog && window.AlbayanDialog.alert) {
+    await window.AlbayanDialog.alert(summaryText, "ملخص السجل القرآني", "info");
+  }
+}
+
+// Print Full Quranic Record Report (with Android WebView safe fallback)
+function printStudentFullRecord() {
+  if (!studentRecordsState) return;
+  if (window.IS_CAPACITOR_APP) {
+    exportOrShareStudentRecord();
+    return;
+  }
+  const student = studentRecordsState.student || {};
+  const records = studentRecordsState.records || [];
+  const stName = escapeHtml(student.name || "الطالب");
+  const circleName = escapeHtml(student.circle_name || "مدرسة البيان لتعليم القرآن");
+  const teacherName = escapeHtml(student.teacher_name || "كادر التحفيظ");
 
   const printWindow = window.open('', '_blank');
+  if (!printWindow || !printWindow.document) {
+    exportOrShareStudentRecord();
+    return;
+  }
   printWindow.document.write(`
     <!DOCTYPE html>
     <html lang="ar" dir="rtl">
@@ -1040,19 +1090,19 @@ function printStudentFullRecord() {
         <tbody>
           ${records.map((r, i) => {
     const tot = calculateRecordTotal(r);
-    const mSurah = r.from_surah ? `${r.from_surah} - ${r.to_surah}` : '—';
-    const rSurah = r.rev_from_surah ? `${r.rev_from_surah} - ${r.rev_to_surah}` : '—';
+    const mSurah = escapeHtml(r.from_surah ? `${r.from_surah} - ${r.to_surah}` : '—');
+    const rSurah = escapeHtml(r.rev_from_surah ? `${r.rev_from_surah} - ${r.rev_to_surah}` : '—');
     return `
               <tr>
                 <td>${i + 1}</td>
-                <td><strong>${formatHijriMonthYear(r)}</strong></td>
+                <td><strong>${escapeHtml(formatHijriMonthYear(r))}</strong></td>
                 <td>${mSurah}</td>
-                <td>${r.memo_grade || '—'}</td>
+                <td>${escapeHtml(r.memo_grade || '—')}</td>
                 <td>${rSurah}</td>
-                <td>${r.rev_grade || '—'}</td>
-                <td>${r.absent_days || 0} يوم</td>
+                <td>${escapeHtml(r.rev_grade || '—')}</td>
+                <td>${Number(r.absent_days) || 0} يوم</td>
                 <td><strong>${tot.total} (${tot.percentage}%)</strong></td>
-                <td><strong>${r.exam_grade || '—'}</strong></td>
+                <td><strong>${escapeHtml(r.exam_grade || '—')}</strong></td>
               </tr>
             `;
   }).join('')}

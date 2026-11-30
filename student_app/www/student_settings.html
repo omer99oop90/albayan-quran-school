@@ -3,20 +3,21 @@
 
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://*.firebasedatabase.app https://*.firebaseio.com wss://*.firebaseio.com; object-src 'none'; base-uri 'self'; form-action 'self';">
   <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#2563eb">
   <meta name="csrf-token" content="">
   <title>الإعدادات - مدرسة البيان لتعليم القرآن</title>
-  <script src="theme-init.js"></script>
+  <script src="theme-init.js?v=3.0"></script>
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="dark_theme.css?v=1.0">
-  <link rel="stylesheet" href="mymark.css?v=3.0">
+  <link rel="stylesheet" href="dark_theme.css?v=2.3">
+  <link rel="stylesheet" href="student_tokens.css?v=1.0">
+  <link rel="stylesheet" href="mymark.css?v=4.2">
   
   <!-- Hijri Date Engine -->
   <script src="hijri_date.js"></script>
-  <!-- Lucide Icons -->
+  <!-- Lucide Icons (bundled offline) -->
   <script src="lucide.min.js"></script>
-  <script>if(typeof lucide==='undefined'){document.write('<script src="https://unpkg.com/lucide@latest"><\/script>');}</script>
 
   <style>
     /* Settings Page Specific Mobile Styles */
@@ -245,6 +246,222 @@
       border: 1px solid #fca5a5;
       color: #b91c1c;
     }
+    [data-theme="dark"] .alert-banner.success {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.35);
+      color: #6ee7b7;
+    }
+    [data-theme="dark"] .alert-banner.error {
+      background: var(--student-danger-bg);
+      border-color: var(--student-danger-border);
+      color: var(--student-danger);
+    }
+
+    .settings-page-banner {
+      background: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 55%, #2563eb 100%);
+      color: #ffffff;
+      border-radius: var(--radius-xl);
+      padding: 18px 20px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    [data-theme="dark"] .settings-page-banner {
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 55%, #1e40af 100%);
+    }
+    .settings-banner-icon {
+      width: 46px;
+      height: 46px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .settings-page-banner h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 900;
+      line-height: 1.25;
+    }
+    .settings-page-banner p {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      opacity: 0.9;
+    }
+
+    button.theme-card-option {
+      width: 100%;
+      font-family: inherit;
+    }
+    .theme-card-option .theme-title,
+    .theme-card-option .theme-desc,
+    .theme-card-option .theme-icon-wrap {
+      pointer-events: none;
+    }
+
+    .settings-logout-section {
+      border-color: var(--student-danger-border);
+    }
+    .settings-logout-section .settings-section-head {
+      border-bottom-color: var(--student-danger-border);
+    }
+    .settings-logout-icon {
+      background: var(--student-danger-bg);
+      color: var(--student-danger);
+    }
+    .settings-logout-title {
+      color: var(--student-danger) !important;
+    }
+    .settings-logout-btn {
+      width: 100%;
+      height: 48px;
+      border-radius: 14px;
+      background: var(--student-danger-bg);
+      color: var(--student-danger);
+      border: 1.5px solid var(--student-danger-border);
+      font-size: 15px;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.18s ease, opacity 0.2s ease;
+      font-family: inherit;
+    }
+    .settings-logout-btn:active {
+      transform: scale(0.98);
+    }
+
+    /* Profile Snapshot, Font Picker, & School Database Section */
+    .profile-snapshot-row {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .profile-snapshot-avatar {
+      width: 52px;
+      height: 52px;
+      border-radius: 16px;
+      background: var(--student-primary-light);
+      color: var(--student-primary);
+      border: 1.5px solid rgba(37, 99, 235, 0.28);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 19px;
+      font-weight: 900;
+      flex-shrink: 0;
+    }
+    .profile-snapshot-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .profile-snapshot-name {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 900;
+      color: var(--portal-text);
+    }
+    .profile-snapshot-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .profile-meta-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      background: var(--portal-bg);
+      border: 1px solid var(--portal-card-border);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--portal-text-muted);
+    }
+    .font-picker-label {
+      margin: 16px 0 8px;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--portal-text);
+    }
+    .font-picker-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .font-chip-btn {
+      min-height: 38px;
+      padding: 6px 14px;
+      border-radius: 12px;
+      border: 1.5px solid var(--portal-card-border);
+      background: var(--portal-bg);
+      color: var(--portal-text-muted);
+      font-size: 13px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .font-chip-btn.active {
+      border-color: var(--student-primary);
+      background: var(--student-primary-light);
+      color: var(--student-primary-dark);
+      font-weight: 800;
+    }
+    [data-theme="dark"] .font-chip-btn.active {
+      color: #93c5fd;
+    }
+    .school-db-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--portal-bg);
+      border: 1px solid var(--portal-card-border);
+    }
+    .school-db-btn {
+      min-height: 40px;
+      padding: 8px 14px;
+      border-radius: 12px;
+      border: 1px solid var(--student-primary);
+      background: var(--student-primary-light);
+      color: var(--student-primary-dark);
+      font-size: 13px;
+      font-weight: 800;
+      font-family: inherit;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    [data-theme="dark"] .school-db-btn {
+      color: #93c5fd;
+    }
+    .settings-fb-input-ltr {
+      width: 100%;
+      height: 46px;
+      padding: 0 14px;
+      border-radius: 12px;
+      border: 1.5px solid var(--portal-card-border);
+      background: var(--portal-bg);
+      color: var(--portal-text);
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      direction: ltr;
+      text-align: left;
+      box-sizing: border-box;
+      outline: none;
+    }
   </style>
 </head>
 
@@ -253,15 +470,44 @@
   <div class="portal-glow-2"></div>
 
   <!-- Loading State Indicator -->
-  <div id="portalLoading" style="position:fixed; inset:0; background:rgba(15,23,42,0.45); backdrop-filter:blur(6px); z-index:99999; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; color:#fff;">
-    <div style="width:44px; height:44px; border:3.5px solid rgba(255,255,255,0.2); border-top-color:#2563eb; border-radius:50%; animation:spin 0.8s linear infinite;"></div>
-    <span style="font-size:15px; font-weight:700;">جاري تحميل الإعدادات...</span>
-    <style>@keyframes spin { to { transform: rotate(360deg); } }</style>
+  <div id="portalLoading" class="portal-loading-overlay">
+    <div class="portal-loading-spinner"></div>
+    <span class="portal-loading-label">جاري تحميل الإعدادات...</span>
   </div>
 
   <!-- Main Content Area -->
-  <main class="portal-content" id="portalMainContent" style="padding-top:24px; padding-bottom:80px;">
-    
+  <main class="portal-content" id="portalMainContent">
+
+    <header class="settings-page-banner">
+      <div class="settings-banner-icon">
+        <i data-lucide="settings" style="width:22px; height:22px;"></i>
+      </div>
+      <div>
+        <h1>إعدادات الطالب</h1>
+        <p>تخصيص المظهر وتأمين حسابك الشخصي</p>
+      </div>
+    </header>
+
+    <!-- Section 0: Student Profile Snapshot -->
+    <section class="settings-section" id="settingsProfileSection">
+      <div class="profile-snapshot-row">
+        <div class="profile-snapshot-avatar" id="settingsStudentInitials">ط</div>
+        <div class="profile-snapshot-meta">
+          <h2 class="profile-snapshot-name" id="settingsStudentName">الطالب</h2>
+          <div class="profile-snapshot-pills">
+            <span class="profile-meta-pill">
+              <i data-lucide="book-marked" style="width:12px; height:12px;"></i>
+              <span id="settingsCircleName">الحلقة القرآنية</span>
+            </span>
+            <span class="profile-meta-pill">
+              <i data-lucide="user-check" style="width:12px; height:12px;"></i>
+              <span id="settingsTeacherName">المحفظ</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- Section 1: Appearance & Theme Settings -->
     <section class="settings-section">
       <div class="settings-section-head">
@@ -274,8 +520,8 @@
         </div>
       </div>
 
-      <div class="theme-switcher-grid">
-        <div class="theme-card-option" id="themeOptLight" onclick="selectAppTheme('light')">
+      <div class="theme-switcher-grid" role="radiogroup" aria-label="اختيار مظهر التطبيق">
+        <button type="button" class="theme-card-option" id="themeOptLight" role="radio" aria-checked="true" onclick="selectAppTheme('light')">
           <span class="theme-check-badge">
             <i data-lucide="check" style="width:11px; height:11px;"></i>
           </span>
@@ -284,9 +530,9 @@
           </div>
           <span class="theme-title">الوضع النهاري</span>
           <span class="theme-desc">إضاءة واضحة ومشرقة</span>
-        </div>
+        </button>
 
-        <div class="theme-card-option" id="themeOptDark" onclick="selectAppTheme('dark')">
+        <button type="button" class="theme-card-option" id="themeOptDark" role="radio" aria-checked="false" onclick="selectAppTheme('dark')">
           <span class="theme-check-badge">
             <i data-lucide="check" style="width:11px; height:11px;"></i>
           </span>
@@ -295,7 +541,16 @@
           </div>
           <span class="theme-title">الوضع الليلي</span>
           <span class="theme-desc">تباين داكن ومريح</span>
-        </div>
+        </button>
+      </div>
+
+      <div class="font-picker-label">نوع الخط في التطبيق</div>
+      <div class="font-picker-grid" id="settingsFontGrid">
+        <button type="button" class="font-chip-btn" data-font="Tajawal" onclick="selectStudentFont('Tajawal')">تجوال</button>
+        <button type="button" class="font-chip-btn" data-font="Cairo" onclick="selectStudentFont('Cairo')">كايرو</button>
+        <button type="button" class="font-chip-btn" data-font="Alexandria" onclick="selectStudentFont('Alexandria')">الإسكندرية</button>
+        <button type="button" class="font-chip-btn" data-font="Amiri" onclick="selectStudentFont('Amiri')">أميري</button>
+        <button type="button" class="font-chip-btn" data-font="Almarai" onclick="selectStudentFont('Almarai')">المراعي</button>
       </div>
     </section>
 
@@ -345,19 +600,43 @@
       </form>
     </section>
 
-    <!-- Section 3: Logout Action -->
-    <section class="settings-section" style="border-color: rgba(239, 68, 68, 0.3);">
-      <div class="settings-section-head" style="border-bottom-color: rgba(239, 68, 68, 0.15);">
-        <div class="settings-icon-box" style="background: rgba(239, 68, 68, 0.12); color: #dc2626;">
+    <!-- Section 3: Connected School Database (Multi-School) -->
+    <section class="settings-section" id="settingsSchoolSection">
+      <div class="settings-section-head">
+        <div class="settings-icon-box purple">
+          <i data-lucide="database" style="width:18px; height:18px;"></i>
+        </div>
+        <div>
+          <h3>قاعدة بيانات المدرسة</h3>
+          <p>عرض أو تغيير رابط قاعدة البيانات السحابية المرتبطة بمدرستك</p>
+        </div>
+      </div>
+
+      <div class="school-db-box">
+        <div style="min-width:0; flex:1 1 200px;">
+          <div style="font-size:12px; font-weight:700; color:var(--portal-text-muted);">المدرسة المتصلة حالياً</div>
+          <div id="settingsDbHostLabel" style="font-size:13.5px; font-weight:800; color:var(--portal-text); word-break:break-all; margin-top:2px;">المدرسة الافتراضية</div>
+        </div>
+        <button type="button" class="school-db-btn" onclick="openSettingsFirebaseModal()">
+          <i data-lucide="sliders-horizontal" style="width:14px; height:14px;"></i>
+          <span>تغيير قاعدة المدرسة</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Section 4: Logout Action -->
+    <section class="settings-section settings-logout-section">
+      <div class="settings-section-head">
+        <div class="settings-icon-box settings-logout-icon">
           <i data-lucide="log-out" style="width:18px; height:18px;"></i>
         </div>
         <div>
-          <h3 style="color: #dc2626;">تسجيل الخروج</h3>
+          <h3 class="settings-logout-title">تسجيل الخروج</h3>
           <p>إنهاء الجلسة الحالية وإغلاق حساب الطالب</p>
         </div>
       </div>
 
-      <button type="button" onclick="studentLogout()" style="width: 100%; height: 48px; border-radius: 14px; background: #fef2f2; color: #dc2626; border: 1.5px solid #fecaca; font-size: 15px; font-weight: 800; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; transition: all 0.2s ease; font-family: inherit;">
+      <button type="button" onclick="studentLogout()" class="settings-logout-btn">
         <i data-lucide="log-out" style="width:18px; height:18px;"></i>
         <span>تسجيل الخروج من الحساب</span>
       </button>
@@ -365,9 +644,49 @@
 
   </main>
 
+  <!-- Multi-School Firebase Config Modal -->
+  <div id="settingsFbModal" class="portal-modal-overlay" onclick="if(event.target===this) closeSettingsFirebaseModal()">
+    <div class="portal-modal-card">
+      <div class="sheet-drag-handle"></div>
+      <div class="modal-header">
+        <div>
+          <h3>إعدادات قاعدة بيانات المدرسة</h3>
+        </div>
+        <button type="button" class="modal-close-btn" onclick="closeSettingsFirebaseModal()" aria-label="إغلاق">
+          <i data-lucide="x" style="width:18px; height:18px;"></i>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div id="settingsFbMsg" class="alert-banner" style="display:none;"></div>
+        <form onsubmit="handleSaveSettingsFirebaseConfig(event)">
+          <div class="form-group-field">
+            <label for="settingsFbUrlInput">رابط قاعدة البيانات (databaseURL) *</label>
+            <input type="url" id="settingsFbUrlInput" class="settings-fb-input-ltr" required autocomplete="off" spellcheck="false" placeholder="https://school-default-rtdb.firebaseio.com">
+          </div>
+          <div class="form-group-field">
+            <label for="settingsFbApiKeyInput">مفتاح الويب (apiKey) — اختياري</label>
+            <input type="text" id="settingsFbApiKeyInput" class="settings-fb-input-ltr" autocomplete="off" spellcheck="false" placeholder="AIzaSy...">
+          </div>
+          <div class="form-group-field">
+            <label for="settingsFbProjectIdInput">معرف المشروع (projectId) — اختياري</label>
+            <input type="text" id="settingsFbProjectIdInput" class="settings-fb-input-ltr" autocomplete="off" spellcheck="false" placeholder="school-project-id">
+          </div>
+          <p style="margin:0 0 12px; font-size:12px; color:var(--portal-text-muted); line-height:1.5;">
+            عند تغيير رابط قاعدة البيانات سيتم مسح الجلسة المحلية وإعادة توجيهك لتسجيل الدخول في قاعدة المدرسة الجديدة.
+          </p>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="settingsFbTestBtn" onclick="testSettingsFirebaseConnection()" class="school-db-btn" style="flex:1 1 130px; justify-content:center;">اختبار الاتصال</button>
+            <button type="submit" class="submit-settings-btn" style="flex:2 1 180px; margin-top:0;">حفظ وتطبيق</button>
+          </div>
+          <button type="button" id="settingsFbResetBtn" onclick="resetSettingsFirebaseConfig()" class="font-chip-btn" style="width:100%; margin-top:10px; display:none;">استعادة قاعدة المدرسة الافتراضية</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <script src="albayan_dialog.js?v=1.0"></script>
-  <script src="student_common.js?v=1.0"></script>
-  <script src="student_settings.js?v=1.2"></script>
-  <script src="student_nav.js?v=1.0"></script>
+  <script src="student_common.js?v=2.0"></script>
+  <script src="student_settings.js?v=3.0"></script>
+  <script src="student_nav.js?v=2.0"></script>
 </body>
 </html>

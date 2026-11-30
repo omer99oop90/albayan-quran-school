@@ -6,16 +6,55 @@
 let studentDataState = null;
 let currentExamFilter = "all";
 let currentSearchQuery = "";
+let activeModalResultId = null;
+
+function setGradesSyncBanner(message = "", showRetry = false) {
+  const banner = document.getElementById("gradesSyncBanner");
+  if (!banner) return;
+  if (!message) {
+    banner.style.display = "none";
+    banner.innerHTML = "";
+    return;
+  }
+  const safeEsc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+  const retryHtml = showRetry
+    ? `<button type="button" class="portal-sync-retry-btn" onclick="loadStudentPortalData(true)"><i data-lucide="refresh-cw" style="width:13px;height:13px;"></i><span>إعادة المحاولة</span></button>`
+    : "";
+  banner.innerHTML = `<span>${safeEsc(message)}</span>${retryHtml}`;
+  banner.style.display = "flex";
+  if (window.lucide) lucide.createIcons({ root: banner });
+}
+
+function updateOutboxPendingUI() {
+  const pill = document.getElementById("outboxPendingPill");
+  const textEl = document.getElementById("outboxPendingText");
+  if (!pill) return;
+  try {
+    const outbox = JSON.parse(localStorage.getItem("albayan_student_results_outbox") || "[]");
+    const count = Array.isArray(outbox) ? outbox.length : 0;
+    if (count > 0) {
+      if (textEl) textEl.textContent = `مزامنة ${count} نتيجة معلقة`;
+      pill.style.display = "inline-flex";
+    } else {
+      pill.style.display = "none";
+    }
+  } catch (e) {
+    pill.style.display = "none";
+  }
+}
 
 // Fetch all student data on load (Instant SWR: Local Cache 0ms -> Silent Background Sync)
-async function loadStudentPortalData() {
+async function loadStudentPortalData(forceManual = false) {
   const loadingOverlay = document.getElementById("portalLoading");
+  const refreshBtn = document.getElementById("refreshGradesBtn");
+  if (refreshBtn && forceManual) refreshBtn.disabled = true;
+  setGradesSyncBanner("");
 
   // 1. Immediately read and display locally cached results if present (0ms offline speed)
   let localCache = null;
   try {
     localCache = JSON.parse(localStorage.getItem('albayan_student_portal_cache') || 'null');
-    if (localCache && typeof localCache === "object") {
+    if (localCache && typeof localCache === "object" && !forceManual) {
       studentDataState = localCache;
       renderPortalUI(localCache);
       // Immediately hide overlay so the user never waits or sees full-screen reload!
@@ -24,7 +63,7 @@ async function loadStudentPortalData() {
   } catch(e) {}
 
   // If no cache at all, only then show overlay while initial fetching
-  if (!studentDataState && loadingOverlay) {
+  if ((!studentDataState || forceManual) && loadingOverlay) {
     loadingOverlay.style.display = "flex";
   }
 
@@ -32,9 +71,25 @@ async function loadStudentPortalData() {
   try {
     cachedUser = JSON.parse(localStorage.getItem('albayan_logged_user') || '{}');
   } catch(e) {}
-  const studentName = (cachedUser.student_name || cachedUser.username || "طالب البيان").trim();
+  const studentName = (cachedUser.student_name || cachedUser.display_name || cachedUser.username || "طالب البيان").trim();
+  const fbBase = typeof getStudentFbBase === "function"
+    ? getStudentFbBase()
+    : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+  if (typeof flushResultOutbox === "function") {
+    try { await flushResultOutbox(fbBase); } catch (e) {}
+  }
+  updateOutboxPendingUI();
+
+  if (forceManual) {
+    try {
+      localStorage.removeItem("albayan_student_portal_students");
+      localStorage.removeItem("albayan_student_portal_circles");
+    } catch (e) {}
+  }
 
   let fetchedData = null;
+  let networkFailed = false;
 
   // 2. Try fetching from server endpoint (skip or fast-timeout on mobile/serverless)
   const isMobileApp = !!(window.Capacitor || window.location.protocol === 'file:');
@@ -60,81 +115,94 @@ async function loadStudentPortalData() {
     } catch (err) {}
   }
 
-  // 3. Fallback / Direct Firebase Realtime Database fetch
+  // 3. Fallback / Direct Firebase Realtime Database fetch with hydrated student profile
   if (!fetchedData) {
     try {
+      const profilePromise = typeof hydrateStudentProfile === "function"
+        ? hydrateStudentProfile(cachedUser, fbBase).catch(() => null)
+        : Promise.resolve(null);
+
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-      const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/results.json", {
-        signal: controller.signal
-      });
+      const timeoutId = setTimeout(() => controller.abort(), 3000);
+      const [fbRes, profile] = await Promise.all([
+        fetch(`${fbBase}/results.json`, { signal: controller.signal, cache: "no-store" }),
+        profilePromise
+      ]);
       clearTimeout(timeoutId);
 
-      if (fbRes.ok) {
-        const fbRaw = await fbRes.json();
-        if (fbRaw && typeof fbRaw === "object") {
-          let list = [];
-          if (Array.isArray(fbRaw)) {
-            list = fbRaw.filter(Boolean);
-          } else {
-            list = Object.entries(fbRaw).map(([k, v]) => ({ cloud_id: k, ...(v || {}) }));
-          }
+      const resolvedStudent = {
+        id: (profile && profile.id) || cachedUser.student_id || cachedUser.id || null,
+        name: (profile && profile.name) || studentName,
+        circle_name: (profile && profile.circle_name) || (localCache && localCache.student && localCache.student.circle_name) || "حلقة مدرسة البيان",
+        teacher_name: (profile && profile.teacher_name) || (localCache && localCache.student && localCache.student.teacher_name) || "كادر التحفيظ"
+      };
 
-          // Filter for current student
-          const matched = list.filter(r => {
-            const rName = r.student_name || r.student || "";
-            return isNameMatch(rName, studentName);
+      if (fbRes && fbRes.ok) {
+        const fbRaw = await fbRes.json();
+        let standardizedResults = [];
+        if (fbRaw && typeof fbRaw === "object") {
+          const list = Array.isArray(fbRaw)
+            ? fbRaw.filter(Boolean)
+            : Object.entries(fbRaw).map(([k, v]) => ({ cloud_id: k, ...(v || {}) }));
+
+          const matched = list.filter(r =>
+            typeof doesRecordBelongToStudent === "function"
+              ? doesRecordBelongToStudent(r, { ...cachedUser, student_id: resolvedStudent.id, student_name: resolvedStudent.name })
+              : (!isRecordDeleted?.(r) && isNameMatch(r.student_name || r.student || "", resolvedStudent.name))
+          );
+
+          matched.sort((a, b) => {
+            const da = new Date(a.created_at || a.timestamp || 0).getTime();
+            const db = new Date(b.created_at || b.timestamp || 0).getTime();
+            return db - da;
           });
 
-          if (matched.length > 0) {
-            // Sort newest first
-            matched.sort((a, b) => {
-              const da = new Date(a.created_at || a.timestamp || 0).getTime();
-              const db = new Date(b.created_at || b.timestamp || 0).getTime();
-              return db - da;
-            });
+          standardizedResults = matched.map((r, idx) => ({
+            result_id: r.result_id || r.id || r.cloud_id || (Date.now() - idx),
+            id: r.result_id || r.id || r.cloud_id || (Date.now() - idx),
+            exam_id: r.exam_id || 1,
+            exam_title: r.exam_title || r.title || "اختبار مدرسة البيان لتعليم القرآن الكريم",
+            student_name: r.student_name || resolvedStudent.name,
+            score: Number(r.score != null ? r.score : 0),
+            total_questions: Number(r.total_questions || r.total || 1),
+            percentage: Number(r.percentage != null ? r.percentage : Math.round(((r.score || 0) / Math.max(1, r.total_questions || 1)) * 100)),
+            passed: (r.passed === 1 || r.passed === true || (Number(r.percentage) >= 50)) ? 1 : 0,
+            created_at: r.created_at || r.timestamp || new Date().toISOString(),
+            duration_minutes: r.duration_minutes || 20,
+            answers: r.answers || r.details || []
+          }));
+        }
 
-            const standardizedResults = matched.map((r, idx) => ({
-              result_id: r.result_id || r.id || r.cloud_id || (Date.now() - idx),
-              id: r.result_id || r.id || r.cloud_id || (Date.now() - idx),
-              exam_id: r.exam_id || 1,
-              exam_title: r.exam_title || r.title || "اختبار مدرسة البيان لتعليم القرآن الكريم",
-              student_name: r.student_name || studentName,
-              score: Number(r.score != null ? r.score : 0),
-              total_questions: Number(r.total_questions || r.total || 1),
-              percentage: Number(r.percentage != null ? r.percentage : Math.round(((r.score || 0) / (r.total_questions || 1)) * 100)),
-              passed: (r.passed === 1 || r.passed === true || (r.percentage >= 50)) ? 1 : 0,
-              created_at: r.created_at || r.timestamp || new Date().toISOString(),
-              duration_minutes: r.duration_minutes || 20,
-              answers: r.answers || r.details || []
-            }));
+        // Preserve any locally submitted / queued results belonging strictly to this student
+        const existingLocalResults = ((localCache && (localCache.results || localCache.exams)) || [])
+          .filter(lr => typeof doesRecordBelongToStudent !== "function" || doesRecordBelongToStudent(lr, { ...cachedUser, student_id: resolvedStudent.id, student_name: resolvedStudent.name }));
+        existingLocalResults.forEach(lr => {
+          const isDup = standardizedResults.some(sr =>
+            (sr.created_at && lr.created_at && sr.created_at === lr.created_at) ||
+            (sr.result_id && lr.result_id && String(sr.result_id) === String(lr.result_id))
+          );
+          if (!isDup) standardizedResults.push(lr);
+        });
 
-            // Merge with local results if any
-            const existingLocalResults = (localCache && (localCache.results || localCache.exams)) || [];
-            existingLocalResults.forEach(lr => {
-              const isDup = standardizedResults.some(sr => 
-                (sr.created_at && lr.created_at && sr.created_at === lr.created_at) ||
-                (sr.result_id && lr.result_id && String(sr.result_id) === String(lr.result_id))
-              );
-              if (!isDup) {
-                standardizedResults.push(lr);
-              }
-            });
-
-            fetchedData = {
-              success: true,
-              student: {
-                name: studentName,
-                circle_name: (localCache && localCache.student && localCache.student.circle_name) || "حلقة مدرسة البيان",
-                teacher_name: (localCache && localCache.student && localCache.student.teacher_name) || "كادر التحفيظ"
-              },
-              results: standardizedResults,
-              exams: standardizedResults
-            };
-          }
+        fetchedData = {
+          success: true,
+          student: resolvedStudent,
+          results: standardizedResults,
+          exams: standardizedResults
+        };
+      } else {
+        networkFailed = true;
+        if (profile) {
+          fetchedData = {
+            success: true,
+            student: resolvedStudent,
+            results: (localCache && (localCache.results || localCache.exams)) || [],
+            exams: (localCache && (localCache.results || localCache.exams)) || []
+          };
         }
       }
     } catch(e) {
+      networkFailed = true;
       console.warn("Direct Firebase results fetch note:", e);
     }
   }
@@ -142,6 +210,17 @@ async function loadStudentPortalData() {
   // 4. If we got new data from server or Firebase, update state and cache
   if (fetchedData) {
     const resultsList = fetchedData.results || fetchedData.exams || [];
+    let prevSeenCount = null;
+    try {
+      const rawSeen = localStorage.getItem("albayan_last_seen_results_count");
+      if (rawSeen !== null) prevSeenCount = parseInt(rawSeen, 10);
+    } catch (e) {}
+    const unseenDelta = (prevSeenCount !== null && !isNaN(prevSeenCount) && resultsList.length > prevSeenCount)
+      ? (resultsList.length - prevSeenCount)
+      : 0;
+    resultsList.forEach((r, idx) => {
+      r._isNewUpdate = idx < unseenDelta;
+    });
     const totalExams = resultsList.length;
     const passedExams = resultsList.filter(r => r.passed === 1 || r.percentage >= 50).length;
     const totalScore = resultsList.reduce((acc, r) => acc + (r.score || 0), 0);
@@ -162,31 +241,40 @@ async function loadStudentPortalData() {
     studentDataState = fetchedData;
     try {
       localStorage.setItem('albayan_student_portal_cache', JSON.stringify(fetchedData));
+      localStorage.setItem("albayan_last_seen_results_count", String(totalExams));
     } catch(e) {}
     renderPortalUI(fetchedData);
-  } else if (!studentDataState) {
-    // 5. If no network and no cache was found, provide safe state
-    const initialData = {
-      success: true,
-      student: {
-        name: studentName,
-        circle_name: "حلقة مدرسة البيان",
-        teacher_name: "كادر التحفيظ"
-      },
-      stats: {
-        total_exams: 0,
-        passed_exams: 0,
-        avg_percentage: 0,
-        total_score: 0,
-        total_questions_all: 0
-      },
-      results: [],
-      exams: []
-    };
-    studentDataState = initialData;
-    renderPortalUI(initialData);
+    setGradesSyncBanner(networkFailed ? "تعذّر تحديث الدرجات من السحابة — يتم عرض أحدث نسخة محفوظة." : "", networkFailed);
+  } else {
+    if (networkFailed) {
+      setGradesSyncBanner("تعذّر تحديث الدرجات من السحابة — يتم عرض أحدث نسخة محفوظة.", true);
+    }
+    if (!studentDataState) {
+      // 5. If no network and no cache was found, provide safe state
+      const initialData = {
+        success: true,
+        student: {
+          name: studentName,
+          circle_name: "حلقة مدرسة البيان",
+          teacher_name: "كادر التحفيظ"
+        },
+        stats: {
+          total_exams: 0,
+          passed_exams: 0,
+          avg_percentage: 0,
+          total_score: 0,
+          total_questions_all: 0
+        },
+        results: [],
+        exams: []
+      };
+      studentDataState = initialData;
+      renderPortalUI(initialData);
+    }
   }
 
+  updateOutboxPendingUI();
+  if (refreshBtn) refreshBtn.disabled = false;
   if (loadingOverlay) loadingOverlay.style.display = "none";
 }
 
@@ -322,10 +410,11 @@ function renderExamsList() {
       gradeText = "جيد جداً";
     }
 
-    const examTitle = r.exam_title || r.title || "اختبار مادة القرآن والتربية الإسلامية";
-    const dateFormatted = (r.created_at || r.timestamp || r.date) ? getFormattedDualDate(r.created_at || r.timestamp || r.date) : "تاريخ حديث";
+    const safeEsc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+    const examTitle = safeEsc(r.exam_title || r.title || "اختبار مادة القرآن والتربية الإسلامية");
+    const dateFormatted = safeEsc((r.created_at || r.timestamp || r.date) ? getFormattedDualDate(r.created_at || r.timestamp || r.date) : "تاريخ حديث");
     const iconName = pct >= 90 ? "award" : (pct >= 80 ? "sparkles" : (pct >= 65 ? "check-circle-2" : (pct >= 50 ? "bookmark-check" : "alert-circle")));
-    const cardId = r.result_id || r.id || idx;
+    const cardId = safeEsc(String(r.result_id || r.id || idx));
 
     return `
       <div class="exam-card-item ${gradeClass}" onclick="openExamDetailsModal('${cardId}')">
@@ -335,7 +424,10 @@ function renderExamsList() {
               <i data-lucide="${iconName}"></i>
             </div>
             <div class="exam-title-group">
-              <h3 class="exam-title-text">${examTitle}</h3>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <h3 class="exam-title-text">${examTitle}</h3>
+                ${r._isNewUpdate ? '<span class="badge-new-update">جديد</span>' : ''}
+              </div>
               <div class="exam-meta-row">
                 <span class="exam-meta-pill">
                   <i data-lucide="calendar"></i>
@@ -343,11 +435,11 @@ function renderExamsList() {
                 </span>
                 <span class="exam-meta-pill">
                   <i data-lucide="help-circle"></i>
-                  <span>${r.total_questions} أسئلة</span>
+                  <span>${Number(r.total_questions) || 0} أسئلة</span>
                 </span>
                 <span class="exam-meta-pill">
                   <i data-lucide="clock"></i>
-                  <span>${r.duration_minutes || 20} د</span>
+                  <span>${Number(r.duration_minutes) || 20} د</span>
                 </span>
               </div>
             </div>
@@ -359,13 +451,13 @@ function renderExamsList() {
             <div class="exam-score-lead">
               <span class="score-caption">الدرجة المحققة</span>
               <div class="score-display">
-                <strong class="score-val">${r.score}</strong>
+                <strong class="score-val">${Number(r.score) || 0}</strong>
                 <span class="score-slash">/</span>
-                <span class="score-total">${r.total_questions}</span>
+                <span class="score-total">${Number(r.total_questions) || 0}</span>
               </div>
             </div>
             <div class="percentage-badge ${gradeClass}">
-              <span>${pct}%</span>
+              <span>${Number(pct) || 0}%</span>
               <span>${gradeText}</span>
             </div>
           </div>
@@ -407,6 +499,7 @@ function openExamDetailsModal(resultId) {
   const list = studentDataState.results || studentDataState.exams || [];
   const exam = list.find(r => String(r.result_id) === String(resultId) || String(r.id) === String(resultId));
   if (!exam) return;
+  activeModalResultId = resultId;
 
   const modal = document.getElementById("answersBreakdownModal");
   const titleEl = document.getElementById("modalExamTitle");
@@ -425,12 +518,13 @@ function openExamDetailsModal(resultId) {
       </div>
     `;
   } else {
+    const safeEsc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
     listEl.innerHTML = answers.map((a, i) => {
       const isOk = a.is_correct === 1 || a.is_correct === true;
       return `
         <div class="question-breakdown-item ${isOk ? 'correct' : 'wrong'}">
           <div class="q-header-row">
-            <span class="q-title-text">س ${a.question_index || (i + 1)}: ${a.question_text || `السؤال ${i + 1}`}</span>
+            <span class="q-title-text">س ${Number(a.question_index) || (i + 1)}: ${safeEsc(a.question_text || `السؤال ${i + 1}`)}</span>
             <span class="q-result-badge ${isOk ? 'correct' : 'wrong'}">
               <i data-lucide="${isOk ? 'check-circle-2' : 'x-circle'}" style="width:13px; height:13px;"></i>
               <span>${isOk ? 'صحيحة' : 'خاطئة'}</span>
@@ -440,11 +534,11 @@ function openExamDetailsModal(resultId) {
           <div class="q-answers-comparison">
             <div class="student-choice-box">
               <div style="font-size:10.5px; font-weight:700; color:var(--portal-text-muted); margin-bottom:2px;">إجابتك:</div>
-              <div style="font-weight:800; color:${isOk ? 'var(--student-primary)' : '#ef4444'};">${a.selected_text || 'لم تتم الإجابة'}</div>
+              <div style="font-weight:800; color:${isOk ? 'var(--student-primary)' : '#ef4444'};">${safeEsc(a.selected_text || 'لم تتم الإجابة')}</div>
             </div>
             <div class="correct-choice-box">
               <div style="font-size:10.5px; font-weight:700; color:var(--portal-text-muted); margin-bottom:2px;">الإجابة الصحيحة:</div>
-              <div style="font-weight:800;">${a.correct_text || '—'}</div>
+              <div style="font-weight:800;">${safeEsc(a.correct_text || '—')}</div>
             </div>
           </div>
         </div>
@@ -461,18 +555,82 @@ function closeAnswersModal() {
   if (modal) modal.style.display = "none";
 }
 
-// Print Exam Certificate / Card
-function printExamCertificate(resultId) {
+function buildExamCertificateSummary(exam) {
+  const stName = (studentDataState && studentDataState.student && studentDataState.student.name) || "الطالب";
+  const circleName = (studentDataState && studentDataState.student && studentDataState.student.circle_name) || "حلقة مدرسة البيان";
+  const teacherName = (studentDataState && studentDataState.student && studentDataState.student.teacher_name) || "كادر التحفيظ";
+  const title = exam.exam_title || exam.title || "اختبار إلكتروني";
+  const pct = Number(exam.percentage) || 0;
+  const appraisal = pct >= 90 ? "ممتاز" : (pct >= 80 ? "جيد جداً" : (pct >= 65 ? "جيد" : (pct >= 50 ? "مقبول" : "يحتاج مراجعة")));
+  return [
+    `🏆 بطاقة نتيجة اختبار — مدرسة البيان لتعليم القرآن الكريم`,
+    `الطالب: ${stName}`,
+    `الحلقة: ${circleName} | المحفظ: ${teacherName}`,
+    `الاختبار: ${title}`,
+    `الدرجة: ${Number(exam.score) || 0} / ${Number(exam.total_questions) || 0} (${pct}% — ${appraisal})`
+  ].join("\n");
+}
+
+async function exportOrShareExamCertificate(resultId) {
   if (!studentDataState) return;
   const list = studentDataState.results || studentDataState.exams || [];
   const exam = list.find(r => String(r.result_id) === String(resultId) || String(r.id) === String(resultId));
   if (!exam) return;
 
-  const stName = (studentDataState.student && studentDataState.student.name) || "الطالب";
-  const circleName = (studentDataState.student && studentDataState.student.circle_name) || "مدرسة البيان لتعليم القرآن";
-  const dateStr = (exam.created_at || exam.timestamp || exam.date) ? getFormattedDualDate(exam.created_at || exam.timestamp || exam.date) : new Date().toLocaleDateString('ar-SA');
+  const summaryText = buildExamCertificateSummary(exam);
+  if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    try {
+      await navigator.share({ title: exam.exam_title || "نتيجة اختبار", text: summaryText });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    try {
+      await navigator.clipboard.writeText(summaryText);
+      if (window.AlbayanDialog && window.AlbayanDialog.alert) {
+        await window.AlbayanDialog.alert("تم نسخ بطاقة النتيجة إلى الحافظة بنجاح.", "مشاركة النتيجة", "success");
+        return;
+      }
+    } catch (e) {}
+  }
+  if (!window.IS_CAPACITOR_APP) {
+    printExamCertificate(resultId);
+  } else if (window.AlbayanDialog && window.AlbayanDialog.alert) {
+    await window.AlbayanDialog.alert(summaryText, "بطاقة النتيجة", "info");
+  }
+}
+
+function exportOrShareCurrentCertificate() {
+  if (activeModalResultId !== null) {
+    exportOrShareExamCertificate(activeModalResultId);
+  }
+}
+
+// Print Exam Certificate / Card (Android WebView safe fallback)
+function printExamCertificate(resultId) {
+  if (!studentDataState) return;
+  if (window.IS_CAPACITOR_APP) {
+    exportOrShareExamCertificate(resultId);
+    return;
+  }
+  const list = studentDataState.results || studentDataState.exams || [];
+  const exam = list.find(r => String(r.result_id) === String(resultId) || String(r.id) === String(resultId));
+  if (!exam) return;
+
+  const safeEsc = typeof escapeHtml === "function" ? escapeHtml : (s => String(s || ""));
+  const stName = safeEsc((studentDataState.student && studentDataState.student.name) || "الطالب");
+  const circleName = safeEsc((studentDataState.student && studentDataState.student.circle_name) || "مدرسة البيان لتعليم القرآن");
+  const teacherName = safeEsc((studentDataState.student && studentDataState.student.teacher_name) || "إدارة المدرسة");
+  const safeExamTitle = safeEsc(exam.exam_title || exam.title || "مادة القرآن الكريم");
+  const dateStr = safeEsc((exam.created_at || exam.timestamp || exam.date) ? getFormattedDualDate(exam.created_at || exam.timestamp || exam.date) : new Date().toLocaleDateString('ar-SA'));
 
   const printWindow = window.open('', '_blank');
+  if (!printWindow || !printWindow.document) {
+    exportOrShareExamCertificate(resultId);
+    return;
+  }
   printWindow.document.write(`
     <!DOCTYPE html>
     <html lang="ar" dir="rtl">
@@ -555,17 +713,17 @@ function printExamCertificate(resultId) {
         
         <div class="cert-student">${stName}</div>
         
-        <p style="font-size:16px;">قد أتم اختبار: <strong>${exam.exam_title || exam.title || 'مادة القرآن الكريم'}</strong> وحصل على التقدير التالي:</p>
+        <p style="font-size:16px;">قد أتم اختبار: <strong>${safeExamTitle}</strong> وحصل على التقدير التالي:</p>
 
         <div class="score-box">
-          <div class="score-val">${exam.score} / ${exam.total_questions}</div>
-          <div style="font-size:18px; font-weight:700; color:#1e40af; margin-top:4px;">النسبة المئوية: ${exam.percentage}% (${exam.percentage >= 90 ? 'ممتاز' : exam.percentage >= 80 ? 'جيد جداً' : 'ناجح'})</div>
+          <div class="score-val">${Number(exam.score) || 0} / ${Number(exam.total_questions) || 0}</div>
+          <div style="font-size:18px; font-weight:700; color:#1e40af; margin-top:4px;">النسبة المئوية: ${Number(exam.percentage) || 0}% (${exam.percentage >= 90 ? 'ممتاز' : exam.percentage >= 80 ? 'جيد جداً' : 'ناجح'})</div>
         </div>
 
         <p style="font-size:14px; color:#64748b; font-style:italic;">﴿ وَفِي ذَٰلِكَ فَلْيَتَنَافَسِ الْمُتَنَافِسُونَ ﴾</p>
 
         <div class="cert-footer">
-          <div>ختم وتوقيع المحفظ: <strong>${(studentDataState.student && studentDataState.student.teacher_name) || 'إدارة المدرسة'}</strong></div>
+          <div>ختم وتوقيع المحفظ: <strong>${teacherName}</strong></div>
           <div>مع تمنياتنا بالتوفيق والنجاح الدائم</div>
         </div>
       </div>

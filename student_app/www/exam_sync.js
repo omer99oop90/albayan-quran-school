@@ -12,7 +12,43 @@ window.diagnosticsState = {
 };
 
 window.isSubmitted = false;
+window._submitExamInFlight = false;
 window.lastSubmissionData = null;
+window.currentExamMode = "live";
+
+function updateExamModeBannerUI(draftRestored = false) {
+  const banner = document.getElementById("examModeBanner");
+  if (!banner) return;
+  const isPractice = window.currentExamMode === "practice";
+  const esc = typeof escapeHtml === "function" ? escapeHtml : (v => String(v == null ? "" : v));
+  const draftBadge = draftRestored
+    ? `<span class="mode-pill-chip">✓ تم استعادة إجاباتك المحفوظة</span>`
+    : "";
+
+  if (isPractice) {
+    banner.className = "exam-mode-banner is-practice";
+    banner.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <i data-lucide="sparkles" style="width:16px;height:16px;flex-shrink:0;"></i>
+        <span><strong>وضع التدريب التجريبي:</strong> لا يوجد اختبار رسمي نشط حالياً — درجتك للتقييم الذاتي فقط ولا تُرصد في السجل.</span>
+      </div>
+      ${draftBadge}
+    `;
+  } else {
+    banner.className = "exam-mode-banner is-live";
+    const metaTitle = (window.currentActiveExamMeta && window.currentActiveExamMeta.title) || "اختبار إلكتروني معتمد";
+    banner.innerHTML = `
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <i data-lucide="shield-check" style="width:16px;height:16px;flex-shrink:0;"></i>
+        <span><strong>اختبار رسمي نشط:</strong> ${esc(metaTitle)}</span>
+      </div>
+      ${draftBadge}
+    `;
+  }
+  banner.style.display = "flex";
+  if (window.lucide) window.lucide.createIcons({ root: banner });
+}
+window.updateExamModeBannerUI = updateExamModeBannerUI;
 
 function updateDiagnosticsUI() {
   const pill = document.getElementById("cloudStatusPill");
@@ -86,7 +122,7 @@ async function reloadExamQuestions(force = false) {
 }
 
 async function submitExam(isAutoSubmit = false, forceSubmit = false) {
-  if (window.isSubmitted) return;
+  if (window.isSubmitted || window._submitExamInFlight) return;
 
   const studentElem = document.getElementById("studentInput") || document.getElementById("student");
   const student = studentElem ? studentElem.value.trim() : "";
@@ -112,256 +148,335 @@ async function submitExam(isAutoSubmit = false, forceSubmit = false) {
     }
   }
 
-  const questionsList = window.questions || [];
-  const answers = questionsList.map((q, i) => {
-    if (q.type === "matching") {
-      const engine = window.matchingEngines ? window.matchingEngines[i] : null;
-      return engine ? engine.getAnswers() : [];
-    }
-
-    const checked = document.querySelector(`input[name="q${i}"]:checked`);
-    return checked ? parseInt(checked.value, 10) : -1;
-  });
-
+  window._submitExamInFlight = true;
   if (btn) btn.disabled = true;
 
-  let data = null;
+  try {
+    const session = typeof getStudentSession === "function" ? getStudentSession() : null;
+    const studentId = session && session.student_id ? String(session.student_id).trim() : "";
+    const fbBase = typeof getStudentFbBase === "function"
+      ? getStudentFbBase()
+      : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
 
-  // 1. Try server submission if server is reachable (skip in Capacitor serverless mode)
-  if (!window.IS_CAPACITOR_APP) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-      const res = await fetch("/submit", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student, answers }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
+    const isPracticeMode = window.currentExamMode === "practice";
 
-      const contentType = res.headers.get("content-type") || "";
-      if (res.ok && contentType.includes("application/json")) {
-        const serverData = await res.json();
-        if (serverData && serverData.success) {
-          data = serverData;
-        } else if (serverData && serverData.message && (serverData.message.includes("مسجل مسبقاً") || serverData.message.includes("الجلسة"))) {
-          if (btn) btn.disabled = false;
-          showDuplicateSessionModal(student, serverData.message);
+    // Block retakes on both Capacitor & Web before grading/posting (Live Exam mode only)
+    if (!isPracticeMode) {
+      if (window.examAlreadyTaken) {
+        showDuplicateSessionModal(student, "عذراً، هذا الطالب أدّى هذا الاختبار مسبقاً.");
+        return;
+      }
+      if (typeof window.checkExamAlreadySubmitted === "function") {
+        const dupCheck = await window.checkExamAlreadySubmitted(student, session);
+        if (dupCheck && dupCheck.already_taken) {
+          window.examAlreadyTaken = true;
+          showDuplicateSessionModal(student, dupCheck.message || "عذراً، هذا الاسم مسجل مسبقاً في هذا الاختبار.");
           return;
         }
       }
-    } catch (e) {
-      // Standalone or offline fallback
     }
-  }
 
-  // 2. Standalone & Offline Local Evaluation Engine
-  if (!data) {
-    let score = 0;
-    const details = [];
-
-    questionsList.forEach((q, i) => {
-      const userAns = answers[i];
+    const questionsList = window.questions || [];
+    const answers = questionsList.map((q, i) => {
       if (q.type === "matching") {
         const engine = window.matchingEngines ? window.matchingEngines[i] : null;
-        let matchScore = 0;
-        const totalPairs = (q.leftItems || []).length || 4;
-        if (Array.isArray(userAns) && q.correctPairs) {
-          userAns.forEach(pair => {
-            const isMatch = q.correctPairs.some(cp => cp.leftId === pair.leftId && cp.rightId === pair.rightId);
-            if (isMatch) matchScore++;
-          });
-        }
-        score += matchScore;
-        details.push({
-          type: "matching",
-          score: matchScore,
-          total: totalPairs,
-          selected: userAns,
-          correct: q.correctPairs || q.answer
-        });
-      } else if (q.type === "true_false") {
-        const correctVal = (q.answer === true || q.answer === 1 || q.answer === "1") ? 1 : 0;
-        const isCorrect = userAns === correctVal;
-        if (isCorrect) score += 1;
-        details.push({
-          type: "true_false",
-          selected: userAns,
-          correct: correctVal,
-          is_correct: isCorrect
-        });
-      } else {
-        const correctVal = typeof q.answer === "number" ? q.answer : 0;
-        const isCorrect = userAns === correctVal;
-        if (isCorrect) score += 1;
-        details.push({
-          type: "choice",
-          selected: userAns,
-          correct: correctVal,
-          is_correct: isCorrect
-        });
-      }
-    });
-
-    const totalQuestions = questionsList.length;
-    const percentage = Math.round((score / totalQuestions) * 100);
-
-    data = {
-      success: true,
-      score: score,
-      total: totalQuestions,
-      percentage: percentage,
-      details: details,
-      student: student
-    };
-
-    // Build formatted answers breakdown for student portal
-    const formattedAnswers = questionsList.map((q, i) => {
-      const userAns = answers[i];
-      let selectedText = "لم تتم الإجابة";
-      let correctText = "—";
-      let isCorrect = false;
-
-      if (q.type === "matching") {
-        const totalPairs = (q.leftItems || []).length || 4;
-        let matchScore = 0;
-        if (Array.isArray(userAns) && q.correctPairs) {
-          userAns.forEach(pair => {
-            if (q.correctPairs.some(cp => cp.leftId === pair.leftId && cp.rightId === pair.rightId)) {
-              matchScore++;
-            }
-          });
-        }
-        isCorrect = matchScore === totalPairs && totalPairs > 0;
-        selectedText = `${matchScore} من ${totalPairs} أزواج صحيحة`;
-        correctText = "توصيل صحيح لكافة الأزواج";
-      } else if (q.type === "true_false") {
-        const correctVal = (q.answer === true || q.answer === 1 || q.answer === "1") ? 1 : 0;
-        isCorrect = userAns === correctVal;
-        selectedText = userAns === 1 ? "صح" : (userAns === 0 ? "خطأ" : "لم يُجب");
-        correctText = correctVal === 1 ? "صح" : "خطأ";
-      } else {
-        const correctVal = typeof q.answer === "number" ? q.answer : 0;
-        isCorrect = userAns === correctVal;
-        if (q.options && typeof userAns === "number" && q.options[userAns]) {
-          selectedText = q.options[userAns];
-        }
-        if (q.options && typeof correctVal === "number" && q.options[correctVal]) {
-          correctText = q.options[correctVal];
-        }
+        return engine ? engine.getAnswers() : [];
       }
 
-      return {
-        question_index: i + 1,
-        question_text: q.question || `السؤال ${i + 1}`,
-        question_type: q.type || "choice",
-        selected_text: selectedText,
-        correct_text: correctText,
-        is_correct: isCorrect ? 1 : 0
-      };
+      const checked = document.querySelector(`input[name="q${i}"]:checked`);
+      return checked ? parseInt(checked.value, 10) : -1;
     });
 
-    const nowIso = new Date().toISOString();
-    const currentExamTitle = (window.currentActiveExamMeta && window.currentActiveExamMeta.title)
-      || (document.getElementById("examTitleDisplay") ? document.getElementById("examTitleDisplay").textContent.trim() : "")
-      || "اختبار مدرسة البيان لتعليم القرآن الكريم";
-    const currentExamId = (window.currentActiveExamMeta && window.currentActiveExamMeta.id) || 1;
-    const resultScore = data.score != null ? data.score : score;
-    const resultTotal = data.total || totalQuestions || 1;
-    const resultPercentage = data.percentage != null ? data.percentage : percentage;
-    const resultPassed = resultPercentage >= 50 ? 1 : 0;
-    const resultId = Date.now();
+    let data = null;
 
-    const resultEntry = {
-      result_id: resultId,
-      id: resultId,
-      exam_id: currentExamId,
-      exam_title: currentExamTitle,
-      student_name: student,
-      score: resultScore,
-      total_questions: resultTotal,
-      percentage: resultPercentage,
-      passed: resultPassed,
-      created_at: nowIso,
-      date: new Date().toLocaleDateString("ar-SA"),
-      duration_minutes: window.totalDurationSeconds ? Math.round(window.totalDurationSeconds / 60) : 20,
-      answers: formattedAnswers
-    };
-
-    // Store in local storage for student portal "درجاتي" (both results & exams keys)
-    try {
-      let portalCache = null;
+    // 1. Try server submission if server is reachable (skip in Capacitor serverless or practice mode)
+    if (!window.IS_CAPACITOR_APP && !isPracticeMode) {
       try {
-        portalCache = JSON.parse(localStorage.getItem('albayan_student_portal_cache') || 'null');
-      } catch(e) {}
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 2500);
+        const res = await fetch("/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ student, student_id: studentId, answers }),
+          signal: controller.signal
+        });
+        clearTimeout(timeoutId);
 
-      if (!portalCache || typeof portalCache !== "object") {
-        portalCache = {
-          success: true,
-          student: {
-            name: student,
-            circle_name: "حلقة مدرسة البيان",
-            teacher_name: "كادر التحفيظ"
-          },
-          stats: {},
-          results: [],
-          exams: []
-        };
+        const contentType = res.headers.get("content-type") || "";
+        if (res.ok && contentType.includes("application/json")) {
+          const serverData = await res.json();
+          if (serverData && serverData.success) {
+            data = serverData;
+          } else if (serverData && serverData.message && (serverData.message.includes("مسجل مسبقاً") || serverData.message.includes("الجلسة"))) {
+            showDuplicateSessionModal(student, serverData.message);
+            return;
+          }
+        }
+      } catch (e) {
+        // Standalone or offline fallback
       }
-
-      if (!Array.isArray(portalCache.results)) portalCache.results = [];
-      if (!Array.isArray(portalCache.exams)) portalCache.exams = [];
-
-      portalCache.results.unshift(resultEntry);
-      portalCache.exams.unshift(resultEntry);
-
-      // Recalculate stats
-      const totalExams = portalCache.results.length;
-      const passedExams = portalCache.results.filter(r => r.passed === 1 || r.percentage >= 50).length;
-      const totalScore = portalCache.results.reduce((acc, r) => acc + (r.score || 0), 0);
-      const totalQuestionsAll = portalCache.results.reduce((acc, r) => acc + (r.total_questions || 0), 0);
-      const avgPercentage = totalExams > 0 ? Math.round(portalCache.results.reduce((acc, r) => acc + (r.percentage || 0), 0) / totalExams) : 0;
-
-      portalCache.stats = {
-        total_exams: totalExams,
-        passed_exams: passedExams,
-        failed_exams: totalExams - passedExams,
-        avg_percentage: avgPercentage,
-        total_score: totalScore,
-        total_questions_all: totalQuestionsAll
-      };
-
-      localStorage.setItem('albayan_student_portal_cache', JSON.stringify(portalCache));
-    } catch(e) {
-      console.warn("Error caching result in student portal cache:", e);
     }
 
-    // Push result to Firebase Realtime Database in background
-    try {
-      fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/results.json", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+    // 2. Standalone & Offline Local Evaluation Engine
+    let earnedScore = 0;
+    let totalPossiblePoints = 0;
+
+    if (!data) {
+      const details = [];
+
+      questionsList.forEach((q, i) => {
+        const userAns = answers[i];
+        if (q.type === "matching") {
+          const totalPairs = (Array.isArray(q.correctPairs) && q.correctPairs.length)
+            || (Array.isArray(q.leftItems) && q.leftItems.length)
+            || 4;
+          let matchScore = 0;
+          const seenLeft = new Set();
+          if (Array.isArray(userAns) && Array.isArray(q.correctPairs)) {
+            userAns.forEach(pair => {
+              if (!pair || pair.leftId == null) return;
+              const lid = String(pair.leftId);
+              if (seenLeft.has(lid)) return;
+              seenLeft.add(lid);
+              const isMatch = q.correctPairs.some(
+                cp => String(cp.leftId) === lid && String(cp.rightId) === String(pair.rightId)
+              );
+              if (isMatch) matchScore++;
+            });
+          }
+          matchScore = Math.min(matchScore, totalPairs);
+          earnedScore += matchScore;
+          totalPossiblePoints += totalPairs;
+          const isAllPairsCorrect = totalPairs > 0 && matchScore === totalPairs;
+          details.push({
+            type: "matching",
+            score: matchScore,
+            correct_count: matchScore,
+            total: totalPairs,
+            total_pairs: totalPairs,
+            is_correct: isAllPairsCorrect,
+            selected: userAns,
+            correct: q.correctPairs || q.answer,
+            correctPairs: q.correctPairs || []
+          });
+        } else if (q.type === "true_false") {
+          const correctVal = (q.answer === true || q.answer === 1 || q.answer === "1") ? 1 : 0;
+          const isCorrect = userAns === correctVal;
+          if (isCorrect) earnedScore += 1;
+          totalPossiblePoints += 1;
+          details.push({
+            type: "true_false",
+            selected: userAns,
+            correct: correctVal,
+            is_correct: isCorrect
+          });
+        } else {
+          const correctVal = typeof q.answer === "number" ? q.answer : 0;
+          const isCorrect = userAns === correctVal;
+          if (isCorrect) earnedScore += 1;
+          totalPossiblePoints += 1;
+          details.push({
+            type: "choice",
+            selected: userAns,
+            correct: correctVal,
+            is_correct: isCorrect
+          });
+        }
+      });
+
+      const safeTotalPoints = Math.max(1, totalPossiblePoints);
+      const boundedScore = Math.min(earnedScore, safeTotalPoints);
+      const percentage = Math.min(100, Math.max(0, Math.round((boundedScore / safeTotalPoints) * 100)));
+
+      data = {
+        success: true,
+        score: boundedScore,
+        total: safeTotalPoints,
+        question_count: questionsList.length,
+        percentage: percentage,
+        details: details,
+        student: student
+      };
+
+      // Build formatted answers breakdown for student portal
+      const formattedAnswers = questionsList.map((q, i) => {
+        const userAns = answers[i];
+        let selectedText = "لم تتم الإجابة";
+        let correctText = "—";
+        let isCorrect = false;
+
+        if (q.type === "matching") {
+          const d = details[i] || {};
+          const totalPairs = d.total_pairs || (q.leftItems || []).length || 4;
+          const matchScore = d.correct_count || 0;
+          isCorrect = matchScore === totalPairs && totalPairs > 0;
+          selectedText = `${matchScore} من ${totalPairs} أزواج صحيحة`;
+          correctText = "توصيل صحيح لكافة الأزواج";
+        } else if (q.type === "true_false") {
+          const correctVal = (q.answer === true || q.answer === 1 || q.answer === "1") ? 1 : 0;
+          isCorrect = userAns === correctVal;
+          selectedText = userAns === 1 ? "صح" : (userAns === 0 ? "خطأ" : "لم يُجب");
+          correctText = correctVal === 1 ? "صح" : "خطأ";
+        } else {
+          const correctVal = typeof q.answer === "number" ? q.answer : 0;
+          isCorrect = userAns === correctVal;
+          if (q.options && typeof userAns === "number" && q.options[userAns]) {
+            selectedText = q.options[userAns];
+          }
+          if (q.options && typeof correctVal === "number" && q.options[correctVal]) {
+            correctText = q.options[correctVal];
+          }
+        }
+
+        return {
+          question_index: i + 1,
+          question_text: q.question || `السؤال ${i + 1}`,
+          question_type: q.type || "choice",
+          selected_text: selectedText,
+          correct_text: correctText,
+          is_correct: isCorrect ? 1 : 0
+        };
+      });
+
+      const nowIso = new Date().toISOString();
+      const examIdentity = typeof window.getActiveExamIdentity === "function"
+        ? window.getActiveExamIdentity()
+        : {
+          examId: (window.currentActiveExamMeta && window.currentActiveExamMeta.id) || 1,
+          examTitle: (window.currentActiveExamMeta && window.currentActiveExamMeta.title)
+            || (document.getElementById("examTitleDisplay") ? document.getElementById("examTitleDisplay").textContent.trim() : "")
+            || "اختبار مدرسة البيان لتعليم القرآن الكريم"
+        };
+      const currentExamTitle = examIdentity.examTitle || "اختبار مدرسة البيان لتعليم القرآن الكريم";
+      const currentExamId = examIdentity.examId || 1;
+      const resultScore = data.score != null ? data.score : boundedScore;
+      const resultTotal = data.total || safeTotalPoints || 1;
+      const resultPercentage = data.percentage != null ? data.percentage : percentage;
+      const resultPassed = resultPercentage >= 50 ? 1 : 0;
+      const resultId = Date.now();
+      const clientSubmissionId = `sub_${currentExamId}_${studentId || student.replace(/\s+/g, "_")}_${resultId}`;
+
+      if (!isPracticeMode) {
+        const resultEntry = {
+          result_id: resultId,
+          id: resultId,
+          client_submission_id: clientSubmissionId,
           exam_id: currentExamId,
           exam_title: currentExamTitle,
+          student_id: studentId,
           student_name: student,
           score: resultScore,
           total_questions: resultTotal,
+          max_points: resultTotal,
           percentage: resultPercentage,
           passed: resultPassed,
+          created_at: nowIso,
+          date: new Date().toLocaleDateString("ar-SA"),
+          duration_minutes: window.totalDurationSeconds ? Math.round(window.totalDurationSeconds / 60) : 20,
+          answers: formattedAnswers
+        };
+
+        // Store in local storage for student portal "درجاتي" (both results & exams keys)
+        try {
+          let portalCache = null;
+          try {
+            portalCache = JSON.parse(localStorage.getItem('albayan_student_portal_cache') || 'null');
+          } catch(e) {}
+
+          if (!portalCache || typeof portalCache !== "object") {
+            portalCache = {
+              success: true,
+              student: {
+                id: studentId,
+                name: student,
+                circle_name: (session && session.circle_name) || "—",
+                teacher_name: (session && session.teacher_name) || "—"
+              },
+              stats: {},
+              results: [],
+              exams: []
+            };
+          }
+
+          if (!Array.isArray(portalCache.results)) portalCache.results = [];
+          if (!Array.isArray(portalCache.exams)) portalCache.exams = [];
+
+          portalCache.results.unshift(resultEntry);
+          portalCache.exams.unshift(resultEntry);
+
+          const totalExams = portalCache.results.length;
+          const passedExams = portalCache.results.filter(r => r.passed === 1 || r.percentage >= 50).length;
+          const totalScore = portalCache.results.reduce((acc, r) => acc + (r.score || 0), 0);
+          const totalQuestionsAll = portalCache.results.reduce((acc, r) => acc + (r.total_questions || 0), 0);
+          const avgPercentage = totalExams > 0 ? Math.round(portalCache.results.reduce((acc, r) => acc + (r.percentage || 0), 0) / totalExams) : 0;
+
+          portalCache.stats = {
+            total_exams: totalExams,
+            passed_exams: passedExams,
+            failed_exams: totalExams - passedExams,
+            avg_percentage: avgPercentage,
+            total_score: totalScore,
+            total_questions_all: totalQuestionsAll
+          };
+
+          localStorage.setItem('albayan_student_portal_cache', JSON.stringify(portalCache));
+        } catch(e) {
+          console.warn("Error caching result in student portal cache:", e);
+        }
+
+        if (typeof window.markExamSubmittedLocally === "function") {
+          window.markExamSubmittedLocally(studentId, student, currentExamId, currentExamTitle);
+        }
+
+        // Push result to Firebase Realtime Database with outbox fallback if offline/rejected
+        const fbPayload = {
+          exam_id: currentExamId,
+          exam_title: currentExamTitle,
+          student_id: studentId,
+          student_name: student,
+          score: resultScore,
+          total_questions: resultTotal,
+          max_points: resultTotal,
+          percentage: resultPercentage,
+          passed: resultPassed,
+          client_submission_id: clientSubmissionId,
           created_at: nowIso.replace('T', ' ').substring(0, 19),
           timestamp: nowIso,
           answers: formattedAnswers
-        })
-      }).catch(() => {});
-    } catch(e) {}
-  }
+        };
 
-  window.isSubmitted = true;
-  if (typeof window.stopTimer === "function") {
-    window.stopTimer();
-  }
+        try {
+          const fbCtrl = new AbortController();
+          const fbTid = setTimeout(() => fbCtrl.abort(), 3000);
+          const fbRes = await fetch(`${fbBase}/results.json`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(fbPayload),
+            signal: fbCtrl.signal
+          });
+          clearTimeout(fbTid);
+          if (!fbRes || !fbRes.ok) {
+            if (typeof queueResultOutbox === "function") queueResultOutbox(fbPayload);
+          }
+        } catch(e) {
+          if (typeof queueResultOutbox === "function") queueResultOutbox(fbPayload);
+        }
+      }
+    } else if (!isPracticeMode && typeof window.markExamSubmittedLocally === "function") {
+      const examIdentity = typeof window.getActiveExamIdentity === "function"
+        ? window.getActiveExamIdentity()
+        : { examId: 1, examTitle: "" };
+      window.markExamSubmittedLocally(studentId, student, examIdentity.examId, examIdentity.examTitle);
+    }
+
+    if (data) data.is_practice = isPracticeMode;
+    window.isSubmitted = true;
+    if (typeof window.clearExamDraft === "function") {
+      window.clearExamDraft();
+    }
+    if (typeof window.stopTimer === "function") {
+      window.stopTimer();
+    }
 
   const dimOverlay = document.getElementById("warningDimOverlay");
   const floatingWidget = document.getElementById("floatingTimerWidget");
@@ -451,6 +566,29 @@ async function submitExam(isAutoSubmit = false, forceSubmit = false) {
   } else {
     showResultScreen(data);
   }
+  } finally {
+    window._submitExamInFlight = false;
+    if (!window.isSubmitted && btn && !window.examAlreadyTaken) {
+      btn.disabled = false;
+    }
+  }
+}
+
+function getWrongQuestionsCount(data) {
+  if (data && Array.isArray(data.details)) {
+    return data.details.filter(d => {
+      if (!d) return false;
+      if (d.type === "matching") {
+        const tp = d.total_pairs || d.total || 0;
+        const cc = d.correct_count != null ? d.correct_count : (d.score || 0);
+        return !(d.is_correct || (tp > 0 && cc === tp));
+      }
+      return !d.is_correct;
+    }).length;
+  }
+  const total = (data && data.total) || 1;
+  const score = (data && data.score) || 0;
+  return Math.max(0, total - score);
 }
 
 function showResultScreen(data) {
@@ -459,9 +597,12 @@ function showResultScreen(data) {
 
   window.lastSubmissionData = data;
 
-  const percentage = Math.round(data.percentage !== undefined ? data.percentage : ((data.score / data.total) * 100));
+  const safeTotal = Math.max(1, Number(data.total || 1));
+  const safeScore = Math.min(safeTotal, Math.max(0, Number(data.score || 0)));
+  const rawPct = data.percentage !== undefined ? Number(data.percentage) : ((safeScore / safeTotal) * 100);
+  const percentage = Math.min(100, Math.max(0, Math.round(rawPct)));
   const isPassed = percentage >= 50;
-  const wrongCount = Math.max(0, data.total - data.score);
+  const wrongCount = getWrongQuestionsCount(data);
 
   const studentInput = document.getElementById("studentInput");
   const studentName = (studentInput && studentInput.value.trim()) ? studentInput.value.trim() : "طالبنا العزيز";
@@ -487,6 +628,13 @@ function showResultScreen(data) {
 
   const wrongBtnText = document.getElementById("wrongReviewBtnText");
   const wrongCountPill = document.getElementById("wrongCountPill");
+
+  const subtitleEl = document.getElementById("resultSubtitle");
+  if (subtitleEl) {
+    subtitleEl.textContent = (data && data.is_practice)
+      ? "نتيجة التدريب التجريبي (تقييم ذاتي — غير مرصودة في السجل)"
+      : "تقرير التقييم الإلكتروني المعتمد";
+  }
 
   if (greetingElem) {
     greetingElem.textContent = isPassed ? `مبارك يا ${studentName}!` : `معوض خيراً يا ${studentName}`;
@@ -550,11 +698,13 @@ function openWrongAnswersModal() {
   const data = window.lastSubmissionData;
   if (!data || !data.details) return;
 
+  const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
   const questionsList = window.questions || [];
-  const total = data.total || questionsList.length;
-  const score = data.score || 0;
-  const wrongCount = Math.max(0, total - score);
-  const percentage = Math.round(data.percentage !== undefined ? data.percentage : ((score / total) * 100));
+  const total = Math.max(1, data.total || questionsList.length);
+  const score = Math.min(total, Math.max(0, data.score || 0));
+  const wrongCount = typeof getWrongQuestionsCount === "function" ? getWrongQuestionsCount(data) : Math.max(0, total - score);
+  const rawPct = data.percentage !== undefined ? Number(data.percentage) : ((score / total) * 100);
+  const percentage = Math.min(100, Math.max(0, Math.round(rawPct)));
 
   const modalWrongCount = document.getElementById("modalWrongCount");
   const modalCorrectCount = document.getElementById("modalCorrectCount");
@@ -603,12 +753,12 @@ function openWrongAnswersModal() {
         const corrIdx = resDetail.correct;
         isQuestionCorrect = (selIdx === corrIdx && selIdx !== -1 && selIdx !== undefined);
         const options = q.options || [];
-        studentAnswerDisplay = (selIdx !== -1 && selIdx !== undefined && options[selIdx]) 
-          ? options[selIdx] 
+        studentAnswerDisplay = (selIdx !== -1 && selIdx !== undefined && options[selIdx])
+          ? esc(options[selIdx])
           : '<span style="color:#94a3b8; font-weight:600;">(لم يتم اختيار إجابة)</span>';
-        correctAnswerDisplay = (corrIdx !== undefined && options[corrIdx]) 
-          ? options[corrIdx] 
-          : (resDetail.correct_text || "—");
+        correctAnswerDisplay = (corrIdx !== undefined && options[corrIdx])
+          ? esc(options[corrIdx])
+          : esc(resDetail.correct_text || "—");
 
       } else if (qType === "true_false") {
         typeLabel = "صح أو خطأ";
@@ -621,7 +771,9 @@ function openWrongAnswersModal() {
 
       } else if (qType === "matching") {
         typeLabel = "توصيل الكلمات بين العمودين";
-        isQuestionCorrect = resDetail.is_correct || (resDetail.correct_count === resDetail.total_pairs && resDetail.total_pairs > 0);
+        const tp = resDetail.total_pairs || resDetail.total || 0;
+        const cc = resDetail.correct_count != null ? resDetail.correct_count : (resDetail.score || 0);
+        isQuestionCorrect = Boolean(resDetail.is_correct) || (tp > 0 && cc === tp);
       }
 
       if (!isQuestionCorrect) {
@@ -652,11 +804,11 @@ function openWrongAnswersModal() {
               <div class="matching-pair-row ${isPairMatch ? 'is-correct' : 'is-wrong'}">
                 <div style="display:flex; align-items:center; gap:6px;">
                   <span>${isPairMatch ? '✔️' : '❌'}</span>
-                  <strong>${l.text}</strong>
+                  <strong>${esc(l.text)}</strong>
                 </div>
                 <div style="text-align:left; font-size:12.5px;">
-                  ${!isPairMatch ? `<span style="color:#dc2626; text-decoration:line-through; margin-left:8px;">${sText}</span>` : ''}
-                  <span style="color:#16a34a; font-weight:800;">← ${cText}</span>
+                  ${!isPairMatch ? `<span style="color:#dc2626; text-decoration:line-through; margin-left:8px;">${esc(sText)}</span>` : ''}
+                  <span style="color:#16a34a; font-weight:800;">← ${esc(cText)}</span>
                 </div>
               </div>
             `;
@@ -669,9 +821,9 @@ function openWrongAnswersModal() {
                   <i data-lucide="help-circle" style="width:14px;height:14px;"></i>
                   السؤال رقم ${i + 1}
                 </span>
-                <span class="wrong-q-type-badge">${typeLabel}</span>
+                <span class="wrong-q-type-badge">${esc(typeLabel)}</span>
               </div>
-              <h4 class="wrong-q-text">${qText}</h4>
+              <h4 class="wrong-q-text">${esc(qText)}</h4>
               <div class="matching-review-container">
                 ${pairsHtml}
               </div>
@@ -685,9 +837,9 @@ function openWrongAnswersModal() {
                   <i data-lucide="help-circle" style="width:14px;height:14px;"></i>
                   السؤال رقم ${i + 1}
                 </span>
-                <span class="wrong-q-type-badge">${typeLabel}</span>
+                <span class="wrong-q-type-badge">${esc(typeLabel)}</span>
               </div>
-              <h4 class="wrong-q-text">${qText}</h4>
+              <h4 class="wrong-q-text">${esc(qText)}</h4>
               <div class="wrong-answers-compare-grid">
                 <div class="compare-box student-answer-box">
                   <span class="compare-box-label">
@@ -738,11 +890,33 @@ function showDuplicateSessionModal(studentName, msg) {
   }
 }
 
+function applyFetchedExamDuration(durationMinutes) {
+  const dur = parseInt(durationMinutes, 10);
+  if (!(dur > 0) || window.isSubmitted || (window.answeredCount || 0) > 0) return;
+  const newSeconds = dur * 60;
+  window.totalDurationSeconds = newSeconds;
+  if (typeof window.resetTimerUI === "function") {
+    window.resetTimerUI(newSeconds);
+    if (window.activeExamStudentName && !window.examAlreadyTaken && typeof window.startTimer === "function") {
+      window.startTimer();
+    }
+  } else if (!window.examTimer) {
+    window.timeLeft = newSeconds;
+    const timerDisplay = document.getElementById("timerDisplay");
+    if (timerDisplay) {
+      const minutes = Math.floor(window.timeLeft / 60);
+      const seconds = window.timeLeft % 60;
+      timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+    }
+  }
+}
+window.applyFetchedExamDuration = applyFetchedExamDuration;
+
 function closeDuplicateSessionModal() {
   const modal = document.getElementById("duplicateSessionModal");
   if (modal) modal.classList.remove("active");
   const studentInput = document.getElementById("studentInput");
-  if (studentInput) {
+  if (studentInput && !studentInput.readOnly) {
     studentInput.disabled = false;
     studentInput.focus();
   }
@@ -753,6 +927,9 @@ function closeDuplicateSessionModal() {
  */
 async function fetchExamQuestionsWithFallback() {
   let questionsData = null;
+  const fbBase = typeof getStudentFbBase === "function"
+    ? getStudentFbBase()
+    : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
 
   // Tier 1: Local server endpoint if reachable (skip in Capacitor serverless mode)
   if (!window.IS_CAPACITOR_APP) {
@@ -765,6 +942,7 @@ async function fetchExamQuestionsWithFallback() {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
           questionsData = normalizeQuestionsPayload(data);
+          window.currentExamMode = "live";
         }
       }
     } catch (e) {}
@@ -775,7 +953,7 @@ async function fetchExamQuestionsWithFallback() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const fbActiveRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/active_exam.json", { signal: controller.signal });
+      const fbActiveRes = await fetch(`${fbBase}/active_exam.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbActiveRes.ok) {
         const activeExam = await fbActiveRes.json();
@@ -783,6 +961,7 @@ async function fetchExamQuestionsWithFallback() {
           const raw = typeof activeExam.questions === "string" ? JSON.parse(activeExam.questions) : activeExam.questions;
           if (Array.isArray(raw) && raw.length > 0) {
             questionsData = normalizeQuestionsPayload(raw);
+            window.currentExamMode = "live";
             window.diagnosticsState.firebaseStatus = "online";
             window.diagnosticsState.source = "firebase";
             window.diagnosticsState.examId = activeExam.cloud_id || `exams_${activeExam.id || 1}`;
@@ -798,17 +977,7 @@ async function fetchExamQuestionsWithFallback() {
               duration_minutes: activeExam.duration_minutes || 20
             };
             if (activeExam.duration_minutes) {
-              const dur = parseInt(activeExam.duration_minutes, 10);
-              if (dur > 0 && !window.examTimer) {
-                window.timeLeft = dur * 60;
-                window.totalDurationSeconds = dur * 60;
-                const timerDisplay = document.getElementById("timerDisplay");
-                if (timerDisplay) {
-                  const minutes = Math.floor(window.timeLeft / 60);
-                  const seconds = window.timeLeft % 60;
-                  timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-                }
-              }
+              applyFetchedExamDuration(activeExam.duration_minutes);
             }
           }
         }
@@ -823,7 +992,7 @@ async function fetchExamQuestionsWithFallback() {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const fbExamsRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/exams.json", { signal: controller.signal });
+      const fbExamsRes = await fetch(`${fbBase}/exams.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbExamsRes.ok) {
         const examsObj = await fbExamsRes.json();
@@ -836,6 +1005,7 @@ async function fetchExamQuestionsWithFallback() {
             const raw = typeof activeExam.questions === "string" ? JSON.parse(activeExam.questions) : activeExam.questions;
             if (Array.isArray(raw) && raw.length > 0) {
               questionsData = normalizeQuestionsPayload(raw);
+              window.currentExamMode = "live";
               window.diagnosticsState.firebaseStatus = "online";
               window.diagnosticsState.source = "firebase";
               window.diagnosticsState.examId = activeExam.cloud_id || `exams_${activeExam.id || 3}`;
@@ -851,17 +1021,7 @@ async function fetchExamQuestionsWithFallback() {
                 duration_minutes: activeExam.duration_minutes || 20
               };
               if (activeExam.duration_minutes) {
-                const dur = parseInt(activeExam.duration_minutes, 10);
-                if (dur > 0 && !window.examTimer) {
-                  window.timeLeft = dur * 60;
-                  window.totalDurationSeconds = dur * 60;
-                  const timerDisplay = document.getElementById("timerDisplay");
-                  if (timerDisplay) {
-                    const minutes = Math.floor(window.timeLeft / 60);
-                    const seconds = window.timeLeft % 60;
-                    timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
-                  }
-                }
+                applyFetchedExamDuration(activeExam.duration_minutes);
               }
             }
           }
@@ -872,12 +1032,12 @@ async function fetchExamQuestionsWithFallback() {
     }
   }
 
-  // Tier 3: Firebase RTDB questions.json directly
+  // Tier 3b: Firebase RTDB questions.json directly
   if (!questionsData || questionsData.length === 0) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 1500);
-      const fbRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/questions.json", { signal: controller.signal });
+      const fbRes = await fetch(`${fbBase}/questions.json`, { signal: controller.signal });
       clearTimeout(timeoutId);
       if (fbRes.ok) {
         const raw = await fbRes.json();
@@ -885,6 +1045,7 @@ async function fetchExamQuestionsWithFallback() {
           const list = Array.isArray(raw) ? raw : Object.values(raw);
           if (list.length > 0) {
             questionsData = normalizeQuestionsPayload(list);
+            window.currentExamMode = "live";
           }
         }
       }
@@ -893,7 +1054,7 @@ async function fetchExamQuestionsWithFallback() {
     }
   }
 
-  // Tier 4: Bundled questions.json inside the app
+  // Tier 4: Bundled questions.json inside the app (Practice Mode)
   if (!questionsData || questionsData.length === 0) {
     try {
       const localRes = await fetch("questions.json");
@@ -901,6 +1062,7 @@ async function fetchExamQuestionsWithFallback() {
         const localList = await localRes.json();
         if (Array.isArray(localList) && localList.length > 0) {
           questionsData = normalizeQuestionsPayload(localList);
+          window.currentExamMode = "practice";
         }
       }
     } catch (e) {
@@ -908,10 +1070,21 @@ async function fetchExamQuestionsWithFallback() {
     }
   }
 
-  // Tier 5: Built-in curated Quran questions bank
+  // Tier 5: Built-in curated Quran questions bank (Practice Mode)
   if (!questionsData || questionsData.length === 0) {
     questionsData = getCuratedDefaultQuestions();
+    window.currentExamMode = "practice";
   }
+
+  if (window.currentExamMode === "practice") {
+    window.diagnosticsState.source = "practice_local";
+    window.currentActiveExamMeta = {
+      id: "practice",
+      title: "تدريب تجريبي — بنك الأسئلة القرآني",
+      duration_minutes: 20
+    };
+  }
+  updateExamModeBannerUI(false);
 
   return questionsData;
 }

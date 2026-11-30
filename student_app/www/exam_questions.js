@@ -25,37 +25,195 @@ function validateArabicTripleName(name) {
   }
 }
 
-async function checkStudentAlreadyTaken(studentName, inputElem, feedbackElem, lockElem, qAreaElem, btnElem) {
-  if (window.IS_CAPACITOR_APP) return;
-  if (studentCheckTimeout) clearTimeout(studentCheckTimeout);
-  studentCheckTimeout = setTimeout(async () => {
+function getExamDupHelpers() {
+  const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
+  const fbBase = typeof getStudentFbBase === "function"
+    ? getStudentFbBase()
+    : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+  const normName = typeof normalizeArabicName === "function"
+    ? normalizeArabicName
+    : (n) => String(n || "").trim().replace(/\s+/g, " ");
+  return { esc, fbBase, normName };
+}
+
+function getActiveExamIdentity() {
+  const metaId = window.currentActiveExamMeta && window.currentActiveExamMeta.id != null
+    ? String(window.currentActiveExamMeta.id).trim()
+    : "";
+  const diagId = window.diagnosticsState && window.diagnosticsState.examId
+    ? String(window.diagnosticsState.examId).replace(/^exams_/, "").trim()
+    : "";
+  const examId = metaId || diagId || "1";
+  const titleElem = document.getElementById("examTitleDisplay");
+  const examTitle = ((window.currentActiveExamMeta && window.currentActiveExamMeta.title)
+    || (titleElem ? titleElem.textContent.trim() : "")
+    || "").trim();
+  return { examId, examTitle };
+}
+
+function getSubmittedExamStorageKey(studentId, studentName, examId) {
+  const { fbBase, normName } = getExamDupHelpers();
+  const identity = studentId ? `id:${String(studentId).trim()}` : `name:${normName(studentName)}`;
+  return `${fbBase}::${identity}::exam:${String(examId || "1").trim()}`;
+}
+
+function markExamSubmittedLocally(studentId, studentName, examId, examTitle) {
+  try {
+    const key = "albayan_submitted_exams_registry";
+    const reg = JSON.parse(localStorage.getItem(key) || "{}");
+    const entryKey = getSubmittedExamStorageKey(studentId, studentName, examId);
+    reg[entryKey] = {
+      exam_id: String(examId || "1"),
+      exam_title: String(examTitle || ""),
+      submitted_at: new Date().toISOString()
+    };
+    localStorage.setItem(key, JSON.stringify(reg));
+  } catch (e) {}
+}
+
+function doesExamRecordMatchActive(rec, examId, examTitle) {
+  if (!rec || typeof rec !== "object") return false;
+  if (typeof isRecordDeleted === "function" && isRecordDeleted(rec)) return false;
+  const recId = rec.exam_id != null ? String(rec.exam_id).replace(/^exams_/, "").trim() : "";
+  if (recId && examId) {
+    return recId === String(examId).replace(/^exams_/, "").trim();
+  }
+  const recTitle = String(rec.exam_title || "").trim();
+  return !!(examTitle && recTitle && recTitle === examTitle);
+}
+
+async function checkExamAlreadySubmitted(studentName, explicitSession = null) {
+  const { fbBase, normName } = getExamDupHelpers();
+  const session = explicitSession || (typeof getStudentSession === "function" ? getStudentSession() : null);
+  const studentId = session && session.student_id ? String(session.student_id).trim() : "";
+  const cleanName = normName(studentName || (session && (session.student_name || session.username)) || "");
+  if (!cleanName && !studentId) return { already_taken: false };
+
+  const { examId, examTitle } = getActiveExamIdentity();
+  const targetSession = { student_id: studentId, student_name: cleanName };
+  const belongsFn = typeof doesRecordBelongToStudent === "function"
+    ? (rec) => doesRecordBelongToStudent(rec, targetSession)
+    : (rec) => normName(rec && (rec.student_name || rec.name || "")) === cleanName;
+
+  // 1. Local receipt registry
+  try {
+    const reg = JSON.parse(localStorage.getItem("albayan_submitted_exams_registry") || "{}");
+    const entryKey = getSubmittedExamStorageKey(studentId, cleanName, examId);
+    if (reg[entryKey]) {
+      return {
+        already_taken: true,
+        source: "local_registry",
+        message: "تم رصد تسليم سابق لك في هذا الاختبار على هذا الجهاز."
+      };
+    }
+  } catch (e) {}
+
+  // 2. Pending outbox & cached results
+  try {
+    const outboxRaw = localStorage.getItem("albayan_student_results_outbox");
+    const outboxItems = JSON.parse(outboxRaw || "[]") || [];
+    if (outboxItems.some((item) => {
+      const payload = (item && item.payload) || item;
+      return doesExamRecordMatchActive(payload, examId, examTitle) && belongsFn(payload);
+    })) {
+      return {
+        already_taken: true,
+        source: "outbox",
+        message: "يوجد تسليم مسجل لهذا الطالب في قائمة الانتظار لهذا الاختبار."
+      };
+    }
+  } catch (e) {}
+
+  // 3. Firebase RTDB results check (runs on BOTH Capacitor & Web)
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 2500);
+    const fbRes = await fetch(`${fbBase}/results.json`, { signal: ctrl.signal });
+    clearTimeout(tid);
+    if (fbRes.ok) {
+      const fbData = await fbRes.json();
+      if (fbData && typeof fbData === "object") {
+        const list = Array.isArray(fbData) ? fbData : Object.values(fbData);
+        const dup = list.find((r) => doesExamRecordMatchActive(r, examId, examTitle) && belongsFn(r));
+        if (dup) {
+          markExamSubmittedLocally(studentId, cleanName, examId, examTitle);
+          return {
+            already_taken: true,
+            source: "firebase",
+            message: "عذراً، هذا الطالب أدّى هذا الاختبار مسبقاً وتم رصد درجته في السجل السحابي."
+          };
+        }
+      }
+    }
+  } catch (e) {}
+
+  // 4. Optional local server check (only when running inside Flask web mode)
+  if (!window.IS_CAPACITOR_APP) {
     try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 1200);
       const res = await fetch("/api/check-student", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student: studentName })
+        body: JSON.stringify({ student: cleanName, student_id: studentId, exam_id: examId }),
+        signal: ctrl.signal
       });
+      clearTimeout(tid);
       if (res.ok) {
         const data = await res.json();
-        if (data.already_taken) {
-          if (btnElem) btnElem.disabled = true;
-          if (lockElem) {
-            lockElem.classList.add("visible");
-            lockElem.style.display = "flex";
-          }
-          if (qAreaElem) qAreaElem.classList.add("locked", "disabled-area");
-          if (feedbackElem) {
-            feedbackElem.style.display = "flex";
-            feedbackElem.textContent = "🚫 هذا الاسم مسجل مسبقاً في هذا الاختبار وتم رصد درجاته.";
-            feedbackElem.className = "input-feedback invalid invalid-msg";
-          }
-          if (typeof window.showDuplicateSessionModal === "function") {
-            window.showDuplicateSessionModal(studentName, data.message || "عذراً، هذا الاسم مسجل مسبقاً في هذه الجلسة.");
-          }
+        if (data && data.already_taken) {
+          return {
+            already_taken: true,
+            source: "server",
+            message: data.message || "عذراً، هذا الطالب مسجل مسبقاً في هذا الاختبار."
+          };
         }
       }
     } catch (e) {}
-  }, 350);
+  }
+
+  return { already_taken: false };
+}
+
+window.checkExamAlreadySubmitted = checkExamAlreadySubmitted;
+window.markExamSubmittedLocally = markExamSubmittedLocally;
+window.getActiveExamIdentity = getActiveExamIdentity;
+
+async function checkStudentAlreadyTaken(studentName, inputElem, feedbackElem, lockElem, qAreaElem, btnElem) {
+  if (window.currentExamMode === "practice") {
+    window.examAlreadyTaken = false;
+    return;
+  }
+  if (studentCheckTimeout) clearTimeout(studentCheckTimeout);
+  studentCheckTimeout = setTimeout(async () => {
+    try {
+      const result = await checkExamAlreadySubmitted(studentName);
+      const lockedEl = lockElem || document.getElementById("lockedOverlay");
+      const qAreaEl = qAreaElem || document.getElementById("questionsArea");
+      const submitEl = btnElem || document.getElementById("submitBtn");
+      const fbEl = feedbackElem || document.getElementById("nameFeedback");
+
+      if (result && result.already_taken) {
+        window.examAlreadyTaken = true;
+        if (submitEl) submitEl.disabled = true;
+        if (lockedEl) {
+          lockedEl.classList.add("visible");
+          lockedEl.style.display = "flex";
+        }
+        if (qAreaEl) qAreaEl.classList.add("locked", "disabled-area");
+        if (fbEl) {
+          fbEl.style.display = "flex";
+          fbEl.textContent = "🚫 هذا الاسم مسجل مسبقاً في هذا الاختبار وتم رصد درجاته.";
+          fbEl.className = "input-feedback invalid invalid-msg";
+        }
+        if (typeof window.showDuplicateSessionModal === "function") {
+          window.showDuplicateSessionModal(studentName, result.message || "عذراً، هذا الاسم مسجل مسبقاً في هذه الجلسة.");
+        }
+      } else {
+        window.examAlreadyTaken = false;
+      }
+    } catch (e) {}
+  }, 300);
 }
 
 function resetExamAnswers(resetTimer = true) {
@@ -157,15 +315,12 @@ function executeNameValidation() {
       feedback.textContent = validation.message;
       feedback.className = "input-feedback valid valid-msg";
     }
-    if (submitBtn) submitBtn.disabled = false;
+    if (submitBtn && !window.examAlreadyTaken) submitBtn.disabled = false;
 
     window.activeExamStudentName = trimmed;
 
-    // Check duplicate student only when name has 3 or more words with smooth 600ms debounce
-    const words = trimmed.split(/\s+/).filter(w => w.length >= 1);
-    if (words.length >= 3) {
-      checkStudentAlreadyTaken(trimmed, studentInputElem, feedback, null, null, submitBtn);
-    }
+    // Enforce retake check across Capacitor & Web for any valid student identity
+    checkStudentAlreadyTaken(trimmed, studentInputElem, feedback, null, null, submitBtn);
 
     if (!window.examTimer && !window.isSubmitted && typeof window.startTimer === "function") {
       window.startTimer();
@@ -222,15 +377,125 @@ function updateProgress() {
   if (fill) fill.style.width = `${percent}%`;
   if (text) text.textContent = `${window.answeredCount} / ${total} (${percent}%)`;
 
-  const notice = document.getElementById("unansweredNotice");
-  if (notice) {
-    if (window.answeredCount < total && window.answeredCount > 0) {
-      notice.style.display = "block";
-    } else {
-      notice.style.display = "none";
-    }
+  if (typeof saveExamDraft === "function") {
+    saveExamDraft();
   }
 }
+
+const EXAM_DRAFT_STORAGE_KEY = "albayan_exam_draft_v1";
+
+function getCurrentDraftScopeKey() {
+  const { fbBase, normName } = getExamDupHelpers();
+  const { examId } = getActiveExamIdentity();
+  const session = typeof getStudentSession === "function" ? getStudentSession() : null;
+  const studentId = session && session.student_id ? String(session.student_id).trim() : "";
+  const sName = (document.getElementById("studentInput")?.value || window.activeExamStudentName || (session && (session.student_name || session.username)) || "").trim();
+  const identity = studentId ? `id:${studentId}` : `name:${normName(sName)}`;
+  const mode = window.currentExamMode || "live";
+  return `${fbBase}::${identity}::${mode}::exam:${examId}`;
+}
+
+function collectCurrentExamAnswers() {
+  return (window.questions || []).map((q, i) => {
+    if (q.type === "matching") {
+      const engine = window.matchingEngines ? window.matchingEngines[i] : null;
+      return { type: "matching", value: engine ? engine.getAnswers() : [] };
+    }
+    const checked = document.querySelector(`input[name="q${i}"]:checked`);
+    return {
+      type: q.type || "choice",
+      value: checked ? String(checked.value) : null
+    };
+  });
+}
+
+function saveExamDraft() {
+  if (window.isSubmitted || window.examAlreadyTaken) return false;
+  const questionsList = window.questions || [];
+  if (questionsList.length === 0) return false;
+  try {
+    const scopeKey = getCurrentDraftScopeKey();
+    const answers = collectCurrentExamAnswers();
+    const hasAnyAnswer = answers.some(a => a && ((a.type === "matching" && Array.isArray(a.value) && a.value.length > 0) || (a.type !== "matching" && a.value !== null)));
+    if (!hasAnyAnswer) return false;
+
+    const allDrafts = JSON.parse(localStorage.getItem(EXAM_DRAFT_STORAGE_KEY) || "{}");
+    allDrafts[scopeKey] = {
+      answers,
+      timeLeft: typeof window.timeLeft === "number" ? window.timeLeft : null,
+      questionCount: questionsList.length,
+      savedAt: Date.now()
+    };
+    localStorage.setItem(EXAM_DRAFT_STORAGE_KEY, JSON.stringify(allDrafts));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function restoreExamDraft() {
+  if (window.isSubmitted || window.examAlreadyTaken) return { restored: false };
+  const questionsList = window.questions || [];
+  if (questionsList.length === 0) return { restored: false };
+  try {
+    const allDrafts = JSON.parse(localStorage.getItem(EXAM_DRAFT_STORAGE_KEY) || "{}");
+    const scopeKey = getCurrentDraftScopeKey();
+    const draft = allDrafts[scopeKey];
+    if (!draft || !Array.isArray(draft.answers)) return { restored: false };
+    // Discard drafts older than 12 hours or mismatched question length
+    if (Date.now() - Number(draft.savedAt || 0) > 12 * 3600 * 1000) return { restored: false };
+    if (draft.questionCount !== questionsList.length) return { restored: false };
+
+    let restoredItems = 0;
+    questionsList.forEach((q, i) => {
+      const item = draft.answers[i];
+      if (!item) return;
+      if (q.type === "matching" && Array.isArray(item.value) && item.value.length > 0) {
+        const engine = window.matchingEngines ? window.matchingEngines[i] : null;
+        if (engine && typeof engine.restoreAnswers === "function") {
+          engine.restoreAnswers(item.value);
+          restoredItems++;
+        }
+      } else if (item.type === "true_false" && item.value !== null && item.value !== undefined) {
+        const target = document.querySelector(`input[name="q${i}"][value="${item.value}"]`);
+        if (target) {
+          target.checked = true;
+          selectTfOption(target);
+          restoredItems++;
+        }
+      } else if (item.value !== null && item.value !== undefined) {
+        const target = document.querySelector(`input[name="q${i}"][value="${item.value}"]`);
+        if (target) {
+          target.checked = true;
+          restoredItems++;
+        }
+      }
+    });
+
+    if (restoredItems > 0) {
+      updateProgress();
+      return { restored: true, restoredItems, timeLeft: draft.timeLeft };
+    }
+    return { restored: false };
+  } catch (e) {
+    return { restored: false };
+  }
+}
+
+function clearExamDraft() {
+  try {
+    const allDrafts = JSON.parse(localStorage.getItem(EXAM_DRAFT_STORAGE_KEY) || "{}");
+    const scopeKey = getCurrentDraftScopeKey();
+    if (allDrafts && scopeKey in allDrafts) {
+      delete allDrafts[scopeKey];
+      localStorage.setItem(EXAM_DRAFT_STORAGE_KEY, JSON.stringify(allDrafts));
+    }
+  } catch (e) {}
+}
+
+window.saveExamDraft = saveExamDraft;
+window.restoreExamDraft = restoreExamDraft;
+window.clearExamDraft = clearExamDraft;
 
 function scrollToQuestion(index) {
   const card = document.getElementById(`q-card-${index}`);
@@ -306,13 +571,14 @@ function buildQuestions(data) {
         tfBodyElem = tfCard.querySelector("#tfTableBody");
       }
 
+      const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
       const row = document.createElement("div");
       row.className = "truefalse-row";
       row.id = `q-card-${i}`;
       row.innerHTML = `
         <div class="truefalse-question">
           <span class="q-num-badge">${i + 1}</span>
-          <span class="truefalse-text">${q.question}</span>
+          <span class="truefalse-text">${esc(q.question)}</span>
         </div>
         <label class="tf-label tf-true opt-label" id="opt-${i}-1" title="صح">
           <input type="checkbox" name="q${i}" value="1" onchange="selectTfOption(this); updateProgress();" class="custom-tf-box true-box">
@@ -323,13 +589,14 @@ function buildQuestions(data) {
       `;
       tfBodyElem.appendChild(row);
     } else if (q.type === "matching") {
+      const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
       const card = document.createElement("article");
       card.className = "question-card";
       card.id = `q-card-${i}`;
       card.innerHTML = `
         <div class="question-head">
           <div class="q-num-badge">${i + 1}</div>
-          <h3 class="q-text">${q.question || q.title || "توصيل الكلمات بين العمودين"}</h3>
+          <h3 class="q-text">${esc(q.question || q.title || "توصيل الكلمات بين العمودين")}</h3>
         </div>
         <div class="options">
           <div id="matching-host-${i}"></div>
@@ -348,6 +615,7 @@ function buildQuestions(data) {
         window.matchingEngines[i] = engine;
       }
     } else {
+      const esc = typeof escapeHtml === "function" ? escapeHtml : (v) => String(v == null ? "" : v);
       const card = document.createElement("article");
       card.className = "question-card";
       card.id = `q-card-${i}`;
@@ -356,14 +624,14 @@ function buildQuestions(data) {
         <label class="opt-label option" id="opt-${i}-${j}">
           <input type="radio" name="q${i}" value="${j}" onchange="updateProgress();">
           <span class="opt-radio-circle"></span>
-          <span>${o}</span>
+          <span>${esc(o)}</span>
         </label>
       `).join("");
 
       card.innerHTML = `
         <div class="question-head">
           <div class="q-num-badge">${i + 1}</div>
-          <h3 class="q-text">${q.question}</h3>
+          <h3 class="q-text">${esc(q.question)}</h3>
         </div>
         <div class="options">${optionsHtml}</div>
       `;

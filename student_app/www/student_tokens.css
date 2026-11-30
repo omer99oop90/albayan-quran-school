@@ -1,0 +1,122 @@
+/* ==========================================================================
+   ALBAYAN STUDENT APPLICATION — UNIFIED DESIGN SYSTEM TOKENS (PHASE 3)
+   Single source of truth for palette, typography, spacing, focus, and states
+   ========================================================================== */
+
+:root {
+  /* Brand & Semantic Colors */
+  --student-primary: #2563eb;
+  --student-primary-hover: #1d4ed8;
+  --student-primary-dark: #1e40af;
+  --student-primary-light: rgba(37, 99, 235, 0.12);
+  --student-secondary: #0284c7;
+  --student-secondary-light: rgba(2, 132, 199, 0.12);
+  --student-gold: #f59e0b;
+  --student-gold-light: rgba(245, 158, 11, 0.12);
+  --student-purple: #8b5cf6;
+  --student-purple-light: rgba(139, 92, 246, 0.12);
+  --student-emerald: #10b981;
+  --student-emerald-light: rgba(16, 185, 129, 0.12);
+  --student-danger: #dc2626;
+  --student-danger-bg: #fef2f2;
+  --student-danger-border: #fecaca;
+
+  /* Light Surfaces */
+  --portal-bg: #f8fafc;
+  --portal-surface-subtle: #f1f5f9;
+  --portal-card-bg: #ffffff;
+  --portal-card-border: #e2e8f0;
+  --portal-text: #0f172a;
+  --portal-text-muted: #64748b;
+  --portal-header-bg: rgba(255, 255, 255, 0.94);
+  --portal-bottom-nav-bg: rgba(255, 255, 255, 0.96);
+
+  /* Typography */
+  --font-student-sans: 'Cairo', 'Segoe UI', Tahoma, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Radii & Layout */
+  --radius-xl: 24px;
+  --radius-lg: 18px;
+  --radius-md: 14px;
+  --radius-sm: 10px;
+  --nav-height: 62px;
+  --nav-safe-clearance: calc(86px + env(safe-area-inset-bottom, 0px));
+  --touch-target-min: 44px;
+
+  /* Accessible Focus Ring */
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.28);
+}
+
+[data-theme="dark"],
+html[data-theme="dark"] {
+  --student-primary: #3b82f6;
+  --student-primary-hover: #2563eb;
+  --student-primary-dark: #60a5fa;
+  --student-primary-light: rgba(59, 130, 246, 0.16);
+  --student-danger: #f87171;
+  --student-danger-bg: rgba(239, 68, 68, 0.14);
+  --student-danger-border: rgba(239, 68, 68, 0.35);
+
+  --portal-bg: #0b1329;
+  --portal-surface-subtle: #111c36;
+  --portal-card-bg: #131f37;
+  --portal-card-border: rgba(148, 163, 184, 0.18);
+  --portal-text: #f8fafc;
+  --portal-text-muted: #94a3b8;
+  --portal-header-bg: rgba(15, 23, 42, 0.94);
+  --portal-bottom-nav-bg: rgba(15, 23, 42, 0.96);
+
+  /* Align style.css fallback aliases smoothly inside student pages */
+  --bg: #0b1329;
+  --card: #131f37;
+  --text: #f8fafc;
+  --muted: #94a3b8;
+  --line: rgba(148, 163, 184, 0.18);
+  --primary: #3b82f6;
+  --primary-dark: #2563eb;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Global Accessible Keyboard Focus Styles */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2.5px solid var(--student-primary) !important;
+  outline-offset: 2px !important;
+}
+
+/* Unified Loading Overlay */
+.portal-loading-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  z-index: 99998;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  color: #ffffff;
+  font-family: var(--font-student-sans);
+}
+
+.portal-loading-spinner {
+  width: 44px;
+  height: 44px;
+  border: 3.5px solid rgba(255, 255, 255, 0.22);
+  border-top-color: var(--student-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.portal-loading-label {
+  font-size: 15px;
+  font-weight: 700;
+}

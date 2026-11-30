@@ -140,13 +140,14 @@ class MatchingQuestionEngine {
     if (!this.container) return;
 
     this.container.classList.add('matching-engine-root');
+    const esc = typeof escapeHtml === "function" ? escapeHtml : (v => String(v == null ? "" : v));
     this.container.innerHTML = `
       <div class="matching-container" id="match-wrapper-${this.questionIndex}">
         <!-- Instructions Header -->
         <div class="matching-header">
           <div class="matching-instructions">
             <i data-lucide="info" class="matching-info-icon"></i>
-            <span>${this.instructions}</span>
+            <span>${esc(this.instructions)}</span>
           </div>
         </div>
 
@@ -169,12 +170,12 @@ class MatchingQuestionEngine {
             <div class="matching-items-list" id="items-left-${this.questionIndex}">
               ${this.leftItems.map((item, idx) => `
                 <div class="match-card match-left-card" 
-                     data-id="${item.id}" 
+                     data-id="${esc(item.id)}" 
                      data-side="left" 
-                     id="card-left-${this.questionIndex}-${item.id}" 
+                     id="card-left-${this.questionIndex}-${esc(item.id)}" 
                      tabindex="0"
                      draggable="false">
-                  <span class="match-item-text">${item.text}</span>
+                  <span class="match-item-text">${esc(item.text)}</span>
                 </div>
               `).join('')}
             </div>
@@ -186,12 +187,12 @@ class MatchingQuestionEngine {
             <div class="matching-items-list" id="items-right-${this.questionIndex}">
               ${this.rightItems.map((item, idx) => `
                 <div class="match-card match-right-card" 
-                     data-id="${item.id}" 
+                     data-id="${esc(item.id)}" 
                      data-side="right" 
-                     id="card-right-${this.questionIndex}-${item.id}" 
+                     id="card-right-${this.questionIndex}-${esc(item.id)}" 
                      tabindex="0"
                      draggable="false">
-                  <span class="match-item-text">${item.text}</span>
+                  <span class="match-item-text">${esc(item.text)}</span>
                 </div>
               `).join('')}
             </div>
@@ -759,6 +760,28 @@ class MatchingQuestionEngine {
       pairs.push({ leftId, rightId });
     }
     return pairs;
+  }
+
+  /**
+   * Restore previously saved pairs from an exam draft without firing redundant intermediate events
+   */
+  restoreAnswers(pairs) {
+    if (!Array.isArray(pairs) || this.isReadOnly) return;
+    this.userPairs.clear();
+    this.pairColors.clear();
+    const validLeftIds = new Set(this.leftItems.map(i => String(i.id)));
+    const validRightIds = new Set(this.rightItems.map(i => String(i.id)));
+    pairs.forEach(p => {
+      if (!p || p.leftId == null || p.rightId == null) return;
+      const lid = String(p.leftId);
+      const rid = String(p.rightId);
+      if (validLeftIds.has(lid) && validRightIds.has(rid)) {
+        this.connectPair(lid, rid);
+      }
+    });
+    try { this.updateCardVisualStates(); } catch (e) {}
+    try { if (typeof this.drawLines === "function") this.drawLines(); } catch (e) {}
+    try { if (typeof this.updateFooterStatus === "function") this.updateFooterStatus(); } catch (e) {}
   }
 
   /**

@@ -3,15 +3,13 @@
   "appName": "بيان الطالب",
   "webDir": "www",
   "server": {
-    "cleartext": true,
-    "allowNavigation": [
-      "*"
-    ]
+    "androidScheme": "https",
+    "cleartext": false
   },
   "android": {
-    "allowMixedContent": true,
+    "allowMixedContent": false,
     "captureInput": false,
-    "webContentsDebuggingEnabled": true
+    "webContentsDebuggingEnabled": false
   },
   "plugins": {
     "SplashScreen": {

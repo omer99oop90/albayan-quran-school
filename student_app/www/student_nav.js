@@ -15,36 +15,36 @@
         left: 0 !important;
         right: 0 !important;
         width: 100% !important;
-        height: 60px !important;
-        max-height: 60px !important;
-        background: rgba(255, 255, 255, 0.96) !important;
+        height: calc(62px + env(safe-area-inset-bottom, 0px)) !important;
+        max-height: none !important;
+        background: var(--portal-bottom-nav-bg, rgba(255, 255, 255, 0.96)) !important;
         backdrop-filter: blur(20px) !important;
         -webkit-backdrop-filter: blur(20px) !important;
-        border-top: 1px solid rgba(226, 232, 240, 0.85) !important;
-        box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.05) !important;
+        border-top: 1px solid var(--portal-card-border, rgba(226, 232, 240, 0.85)) !important;
+        box-shadow: none !important;
         z-index: 99999 !important;
         display: flex !important;
-        align-items: center !important;
+        align-items: flex-start !important;
         justify-content: center !important;
         margin: 0 !important;
-        padding: 0 !important;
+        padding: 0 0 env(safe-area-inset-bottom, 0px) 0 !important;
         box-sizing: border-box !important;
         direction: rtl !important;
       }
       html[data-theme="dark"] #studentBottomNav {
-        background: rgba(15, 23, 42, 0.96) !important;
-        border-top: 1px solid rgba(51, 65, 85, 0.85) !important;
-        box-shadow: 0 -4px 25px rgba(0, 0, 0, 0.4) !important;
+        background: var(--portal-bottom-nav-bg, rgba(15, 23, 42, 0.96)) !important;
+        border-top: 1px solid var(--portal-card-border, rgba(51, 65, 85, 0.85)) !important;
+        box-shadow: none !important;
       }
       #studentBottomNav .student-nav-inner {
         width: 100% !important;
-        max-width: 540px !important;
-        height: 100% !important;
+        max-width: 560px !important;
+        height: 62px !important;
         margin: 0 auto !important;
         display: flex !important;
         align-items: center !important;
         justify-content: space-around !important;
-        padding: 0 4px !important;
+        padding: 0 6px !important;
         box-sizing: border-box !important;
       }
       #studentBottomNav .bottom-nav-item {
@@ -74,8 +74,12 @@
       #studentBottomNav .bottom-nav-item:active {
         transform: scale(0.92) !important;
       }
+      #studentBottomNav .bottom-nav-item:focus-visible {
+        outline: 2.5px solid #2563eb !important;
+        outline-offset: -3px !important;
+      }
       #studentBottomNav .bottom-nav-item.active {
-        color: #2563eb !important;
+        color: var(--student-primary, #2563eb) !important;
       }
       html[data-theme="dark"] #studentBottomNav .bottom-nav-item {
         color: #94a3b8 !important;
@@ -165,25 +169,25 @@
     nav.setAttribute("aria-label", "شريط تنقل بوابة الطالب");
     nav.innerHTML = `
       <div class="student-nav-inner">
-        <a href="${mymarkUrl}" class="bottom-nav-item ${current === 'mymark' ? 'active' : ''}" id="studentNavMymark">
+        <a href="${mymarkUrl}" class="bottom-nav-item ${current === 'mymark' ? 'active' : ''}" ${current === 'mymark' ? 'aria-current="page"' : ''} id="studentNavMymark">
           <div class="nav-icon-wrap bottom-nav-icon">
             <i data-lucide="award" style="width:20px; height:20px;"></i>
           </div>
           <span>درجاتي</span>
         </a>
-        <a href="${aboutMeUrl}" class="bottom-nav-item ${current === 'about_me' ? 'active' : ''}" id="studentNavAboutMe">
+        <a href="${aboutMeUrl}" class="bottom-nav-item ${current === 'about_me' ? 'active' : ''}" ${current === 'about_me' ? 'aria-current="page"' : ''} id="studentNavAboutMe">
           <div class="nav-icon-wrap bottom-nav-icon">
             <i data-lucide="book-open" style="width:20px; height:20px;"></i>
           </div>
           <span>سجلي</span>
         </a>
-        <a href="${examUrl}" class="bottom-nav-item ${current === 'exam' ? 'active' : ''}" id="studentNavExam">
+        <a href="${examUrl}" class="bottom-nav-item ${current === 'exam' ? 'active' : ''}" ${current === 'exam' ? 'aria-current="page"' : ''} id="studentNavExam">
           <div class="nav-icon-wrap bottom-nav-icon">
             <i data-lucide="file-check-2" style="width:20px; height:20px;"></i>
           </div>
           <span>الاختبار</span>
         </a>
-        <a href="${settingsUrl}" class="bottom-nav-item ${current === 'settings' ? 'active' : ''}" id="studentNavSettings">
+        <a href="${settingsUrl}" class="bottom-nav-item ${current === 'settings' ? 'active' : ''}" ${current === 'settings' ? 'aria-current="page"' : ''} id="studentNavSettings">
           <div class="nav-icon-wrap bottom-nav-icon">
             <i data-lucide="settings" style="width:20px; height:20px;"></i>
           </div>

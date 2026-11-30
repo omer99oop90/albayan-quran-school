@@ -1,0 +1,128 @@
+name: Build & Release Albayan Student Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'student_app/**'
+      - '.github/workflows/build-student-release.yml'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (leave blank for automatic student-v1.1.<run_number>)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-student-android:
+    name: Test, Build AlbayanStudent.apk & Publish Release
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: student_app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Student App dependencies
+        run: npm install --no-audit --no-fund --prefer-offline
+
+      - name: Run Student App Automated Test Suite
+        run: npm test
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK & accept licenses
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-34 build-tools;34.0.0'
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Sync Capacitor Student Web Assets cleanly
+        run: |
+          rm -rf android/app/src/main/assets/public
+          npx cap sync android
+
+      - name: Determine Student Release tag & Android version
+        id: meta
+        run: |
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [ -z "$TAG" ]; then
+            TAG="student-v1.1.${{ github.run_number }}"
+          fi
+          VERSION_NAME="${TAG#student-v}"
+          VERSION_NAME="${VERSION_NAME#v}"
+          VERSION_CODE="${{ github.run_number }}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Decode persistent Student Android release keystore
+        env:
+          ALBAYAN_STUDENT_KEYSTORE_B64: ${{ secrets.ALBAYAN_STUDENT_KEYSTORE_B64 || secrets.ALBAYAN_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$ALBAYAN_STUDENT_KEYSTORE_B64" ]; then
+            echo "ERROR: ALBAYAN_STUDENT_KEYSTORE_B64 (or fallback ALBAYAN_KEYSTORE_B64) secret is missing!"
+            exit 1
+          fi
+          printf '%s' "$ALBAYAN_STUDENT_KEYSTORE_B64" | base64 -d > "${{ runner.temp }}/albayan-student-release.jks"
+          ls -lh "${{ runner.temp }}/albayan-student-release.jks"
+
+      - name: Build signed Release AlbayanStudent.apk via Gradle
+        env:
+          ALBAYAN_STUDENT_KEYSTORE_FILE: ${{ runner.temp }}/albayan-student-release.jks
+          ALBAYAN_STUDENT_KEYSTORE_PASSWORD: ${{ secrets.ALBAYAN_STUDENT_KEYSTORE_PASSWORD || secrets.ALBAYAN_KEYSTORE_PASSWORD }}
+          ALBAYAN_STUDENT_KEY_ALIAS: ${{ secrets.ALBAYAN_STUDENT_KEY_ALIAS || secrets.ALBAYAN_KEY_ALIAS }}
+          ALBAYAN_STUDENT_KEY_PASSWORD: ${{ secrets.ALBAYAN_STUDENT_KEY_PASSWORD || secrets.ALBAYAN_KEY_PASSWORD }}
+          ALBAYAN_STUDENT_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          ALBAYAN_STUDENT_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew clean assembleRelease --no-daemon -Dorg.gradle.java.home="$JAVA_HOME"
+
+      - name: Verify signed APK artifact
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/release/app-release.apk release-assets/AlbayanStudent.apk
+          rm -f "${{ runner.temp }}/albayan-student-release.jks"
+          ls -lh release-assets/AlbayanStudent.apk
+          keytool -printcert -jarfile release-assets/AlbayanStudent.apk | grep -E "Owner|SHA256"
+
+      - name: Upload Student APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AlbayanStudent-apk
+          path: student_app/release-assets/AlbayanStudent.apk
+
+      - name: Publish Student App GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "بيان الطالب - الإصدار ${{ steps.meta.outputs.tag }}"
+          body: |
+            ### تحديث تطبيق بيان الطالب (`AlbayanStudent.apk` — `org.albayan.student`)
+            - رقم الإصدار: `${{ steps.meta.outputs.version_name }}` (`versionCode: ${{ steps.meta.outputs.version_code }}`)
+            - التوقيع: موقّع بشهادة الإصدار الرسمية الدائمة.
+
+            **ملاحظة مهمة لمستخدمي النسخة التجريبية السابقة (Debug APK):** إذا سبق تثبيت نسخة تجريبية غير موقّعة بشهادة الإصدار، يرجى إلغاء تثبيتها مرة واحدة ثم تثبيت `AlbayanStudent.apk` الرسمي.
+          files: |
+            student_app/release-assets/AlbayanStudent.apk
+          draft: false
+          prerelease: false

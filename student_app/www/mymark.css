@@ -51,7 +51,7 @@
 body.mymark-body {
   margin: 0;
   padding: 0;
-  font-family: 'Segoe UI', Tahoma, Geneva, Verdana, -apple-system, BlinkMacSystemFont, 'Cairo', sans-serif;
+  font-family: var(--font-student-sans, 'Cairo', 'Segoe UI', Tahoma, Geneva, Verdana, -apple-system, BlinkMacSystemFont, sans-serif);
   background-color: var(--portal-bg);
   color: var(--portal-text);
   min-height: 100vh;
@@ -103,7 +103,7 @@ body.mymark-body {
   width: 38px;
   height: 38px;
   object-fit: contain;
-  filter: none !important;);
+  filter: none !important;
 }
 
 .brand-titles h1 {
@@ -152,9 +152,9 @@ body.mymark-body {
 
 /* Main Content Area */
 .portal-content {
-  max-width: 900px;
+  max-width: 940px;
   margin: 0 auto;
-  padding: 14px 14px calc(88px + env(safe-area-inset-bottom));
+  padding: 16px 14px var(--nav-safe-clearance, calc(88px + env(safe-area-inset-bottom, 0px)));
   position: relative;
   z-index: 1;
 }
@@ -275,6 +275,160 @@ body.mymark-body {
   align-self: flex-start;
 }
 
+.hero-actions-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.hero-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 13px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.hero-action-btn:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.hero-action-btn:active {
+  transform: scale(0.96);
+}
+
+.hero-action-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.hero-action-btn.is-warning {
+  background: rgba(245, 158, 11, 0.28);
+  border-color: rgba(253, 224, 71, 0.6);
+  color: #fef08a;
+}
+
+.portal-sync-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--portal-text);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.portal-sync-retry-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  background: var(--portal-card-bg);
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+[data-theme="dark"] .portal-sync-retry-btn {
+  color: #fde68a;
+}
+
+.badge-new-update {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(16, 185, 129, 0.15);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  color: #059669;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+[data-theme="dark"] .badge-new-update {
+  color: #6ee7b7;
+}
+
+.record-teacher-note-box {
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  border-right: 3px solid var(--student-gold);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.record-note-header {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #b45309;
+}
+
+[data-theme="dark"] .record-note-header {
+  color: #fde68a;
+}
+
+.record-note-body {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--portal-text);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.modal-export-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--student-primary);
+  background: var(--student-primary-light);
+  color: var(--student-primary-dark);
+  font-size: 13.5px;
+  font-weight: 800;
+  font-family: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+[data-theme="dark"] .modal-export-btn {
+  color: #93c5fd;
+}
+
 /* 2x2 Mobile KPI Metrics Grid */
 .stats-grid {
   display: grid;
@@ -287,6 +441,9 @@ body.mymark-body {
   .stats-grid {
     grid-template-columns: repeat(4, 1fr);
     gap: 14px;
+  }
+  .stats-grid.stats-grid-6 {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
@@ -440,18 +597,19 @@ body.mymark-body {
 
 .filter-search-box input {
   width: 100%;
-  height: 32px;
-  border-radius: 8px;
+  height: 40px;
+  border-radius: 10px;
   border: 1px solid var(--portal-card-border);
   background: var(--portal-bg);
-  padding: 0 34px 0 12px;
-  font-size: 12.5px;
+  padding: 0 36px 0 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--portal-text);
+  font-family: inherit;
   outline: none;
   box-sizing: border-box;
   box-shadow: none !important;
-  transition: border-color 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
 }
 
 .filter-search-box input:focus {
@@ -487,14 +645,15 @@ body.mymark-body {
 
 .filter-chip {
   flex-shrink: 0;
-  min-height: 32px;
-  padding: 6px 12px;
+  min-height: 36px;
+  padding: 6px 13px;
   border-radius: 99px;
   border: 1px solid var(--portal-card-border);
   background: var(--portal-bg);
   color: var(--portal-text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
+  font-family: inherit;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -523,6 +682,14 @@ body.mymark-body {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+@media (min-width: 780px) {
+  .exam-cards-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
 }
 
 .exam-card-item {
@@ -1508,7 +1675,7 @@ body.mymark-body {
 }
 
 .modal-body {
-  padding: 16px;
+  padding: 16px 16px calc(22px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   flex: 1;
 }

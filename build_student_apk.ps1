@@ -1,60 +1,75 @@
 # ==========================================================
 #    Building Albayan Student App (AlbayanStudent.apk)
-#    PowerShell Automated Sync and Build Engine
+#    Portable PowerShell Sync, Test & Build Engine
 # ==========================================================
-$ErrorActionPreference = "Continue"
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$StudentRoot = Join-Path $RepoRoot "student_app"
+$AndroidRoot = Join-Path $StudentRoot "android"
 
 Write-Host "==========================================================" -ForegroundColor Cyan
 Write-Host "   Building Albayan Student App (AlbayanStudent.apk)      " -ForegroundColor Yellow
 Write-Host "   Application ID: org.albayan.student                    " -ForegroundColor Green
 Write-Host "==========================================================" -ForegroundColor Cyan
 
-Set-Location "c:\now"
+Set-Location $StudentRoot
 
-# Configure JAVA_HOME (Android Studio JBR 17/21 required by Gradle 8+)
-$jdkCandidates = @(
-    "C:\Program Files\Android\Android Studio2\jbr",
-    "C:\Program Files\Android\Android Studio1\jbr",
-    "C:\Program Files\Android\Android Studio\jbr"
-)
-foreach ($candidate in $jdkCandidates) {
-    if ((Test-Path "$candidate\bin\java.exe") -and (Test-Path "$candidate\lib\jvm.cfg")) {
-        $env:JAVA_HOME = $candidate
-        $env:PATH = "$candidate\bin;$env:PATH"
-        Write-Host "[1/4] Using JDK: $candidate" -ForegroundColor Green
-        break
+# Run pre-build Node test suite
+if (Get-Command npm -ErrorAction SilentlyContinue) {
+    Write-Host "[0/4] Running student_app automated tests..." -ForegroundColor Cyan
+    npm test
+}
+
+# Configure JAVA_HOME if not already set (JDK 17+ required by Gradle 8+)
+if (-not $env:JAVA_HOME) {
+    $jdkCandidates = @(
+        "C:\Program Files\Android\Android Studio2\jbr",
+        "C:\Program Files\Android\Android Studio1\jbr",
+        "C:\Program Files\Android\Android Studio\jbr"
+    )
+    foreach ($candidate in $jdkCandidates) {
+        if ((Test-Path "$candidate\bin\java.exe") -and (Test-Path "$candidate\lib\jvm.cfg")) {
+            $env:JAVA_HOME = $candidate
+            $env:PATH = "$candidate\bin;$env:PATH"
+            Write-Host "[1/4] Using JDK: $candidate" -ForegroundColor Green
+            break
+        }
     }
 }
 
-if (Test-Path "C:\Program Files\nodejs") {
-    $env:PATH = "C:\Program Files\nodejs;" + $env:PATH
+if (-not $env:ANDROID_HOME -and $env:LOCALAPPDATA) {
+    $env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA "Android\Sdk"
 }
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
 
-# Ensure ASCII-safe local.properties without UTF-8 BOM
-$localProps = "c:\now\student_app\android\local.properties"
-$asciiPropsContent = "sdk.dir=C\:/Users/\u0639\u0645\u0631/AppData/Local/Android/Sdk`r`n"
-[System.IO.File]::WriteAllText($localProps, $asciiPropsContent, [System.Text.Encoding]::ASCII)
-
-# 1. Sync student www to android assets
-Write-Host "[2/4] Syncing student assets to Android project..." -ForegroundColor Cyan
-if (-not (Test-Path "student_app\android\app\src\main\assets\public")) {
-    New-Item -ItemType Directory -Path "student_app\android\app\src\main\assets\public" -Force | Out-Null
+# Ensure ASCII-safe local.properties if SDK exists
+if ($env:ANDROID_HOME -and (Test-Path $env:ANDROID_HOME)) {
+    $localProps = Join-Path $AndroidRoot "local.properties"
+    $escapedSdk = $env:ANDROID_HOME.Replace("\", "/").Replace(":", "\:")
+    [System.IO.File]::WriteAllText($localProps, "sdk.dir=$escapedSdk`r`n", [System.Text.Encoding]::ASCII)
 }
-Copy-Item -Path "student_app\www\*" -Destination "student_app\android\app\src\main\assets\public\" -Recurse -Force
 
-# Clean old student APK outputs before building
-$sourceApk = "c:\now\student_app\android\app\build\outputs\apk\debug\app-debug.apk"
-Remove-Item -Path "c:\now\student_app\android\app\build\intermediates\assets\debug" -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -Path "c:\now\student_app\android\app\build\outputs\apk\debug\*" -Recurse -Force -ErrorAction SilentlyContinue
+# 1. Cleanly sync student www to android assets (no stale leftover files)
+Write-Host "[2/4] Clean-syncing student assets to Android project..." -ForegroundColor Cyan
+$publicAssets = Join-Path $AndroidRoot "app\src\main\assets\public"
+if (Test-Path $publicAssets) {
+    Remove-Item -Path $publicAssets -Recurse -Force
+}
+New-Item -ItemType Directory -Path $publicAssets -Force | Out-Null
+Copy-Item -Path (Join-Path $StudentRoot "www\*") -Destination $publicAssets -Recurse -Force
+
+$hasReleaseKeystore = $env:ALBAYAN_STUDENT_KEYSTORE_FILE -or $env:ALBAYAN_KEYSTORE_FILE
+$gradleTask = if ($hasReleaseKeystore) { "assembleRelease" } else { "assembleDebug" }
+$apkRelPath = if ($hasReleaseKeystore) { "app\build\outputs\apk\release\app-release.apk" } else { "app\build\outputs\apk\debug\app-debug.apk" }
+$sourceApk = Join-Path $AndroidRoot $apkRelPath
 
 # 2. Gradle Compile
-Write-Host "[3/4] Compiling AlbayanStudent.apk via Gradle..." -ForegroundColor Cyan
-Set-Location "c:\now\student_app\android"
-& .\gradlew.bat assembleDebug
+Write-Host "[3/4] Compiling AlbayanStudent.apk ($gradleTask) via Gradle..." -ForegroundColor Cyan
+Set-Location $AndroidRoot
+& .\gradlew.bat clean $gradleTask --no-daemon
 $gradleExit = $LASTEXITCODE
-Set-Location "c:\now"
+Set-Location $RepoRoot
 
 if ($gradleExit -ne 0 -or -not (Test-Path $sourceApk)) {
     Write-Host "[ERROR] Gradle compilation failed (Exit Code: $gradleExit)!" -ForegroundColor Red
@@ -63,16 +78,17 @@ if ($gradleExit -ne 0 -or -not (Test-Path $sourceApk)) {
 
 # 3. Finalize APK
 Write-Host "[4/4] Finalizing APK output..." -ForegroundColor Cyan
-if (-not (Test-Path "static\downloads")) {
-    New-Item -ItemType Directory -Path "static\downloads" -Force | Out-Null
+$destDir = Join-Path $RepoRoot "static\downloads"
+if (-not (Test-Path $destDir)) {
+    New-Item -ItemType Directory -Path $destDir -Force | Out-Null
 }
-$destApk = "c:\now\static\downloads\AlbayanStudent.apk"
+$destApk = Join-Path $destDir "AlbayanStudent.apk"
 Copy-Item -Path $sourceApk -Destination $destApk -Force
 $apkInfo = Get-Item $destApk
 $sizeMB = [math]::Round($apkInfo.Length / 1MB, 2)
 
 Write-Host "==========================================================" -ForegroundColor Green
-Write-Host " SUCCESS: Albayan Student APK built successfully!         " -ForegroundColor Green
+Write-Host " SUCCESS: Albayan Student APK built ($gradleTask)!        " -ForegroundColor Green
 Write-Host " Saved to : $destApk"                                      -ForegroundColor Yellow
 Write-Host " Size     : $sizeMB MB (Updated: $($apkInfo.LastWriteTime))" -ForegroundColor White
 Write-Host "==========================================================" -ForegroundColor Green

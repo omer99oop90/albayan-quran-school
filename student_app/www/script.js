@@ -69,20 +69,31 @@ document.addEventListener("DOMContentLoaded", async () => {
   try {
     initExamTheme();
 
-    // 1. عرض فوري بدون أي تأخير (0ms): أسئلة بنك القرآن المدمج
+    // 1. عرض فوري بدون أي تأخير (0ms): أسئلة بنك القرآن المدمج (وضع التدريب المبدئي حتى جلب الاختبار النشط)
+    window.currentExamMode = "practice";
     if (typeof getCuratedDefaultQuestions === "function" && typeof buildQuestions === "function") {
       const instantBank = getCuratedDefaultQuestions();
       buildQuestions(instantBank);
+    }
+    if (typeof window.updateExamModeBannerUI === "function") {
+      window.updateExamModeBannerUI(false);
+    }
+
+    // 0. محاولة مزامنة أي نتائج اختبار مؤجلة في قائمة الانتظار
+    if (typeof flushResultOutbox === "function") {
+      flushResultOutbox().catch(() => {});
     }
 
     // 2. الملء التلقائي لاسم الطالب من الجلسة أو الذاكرة المحلية
     const studentInput = document.getElementById("studentInput");
     if (studentInput) {
       try {
-        const localUser = JSON.parse(localStorage.getItem('albayan_logged_user') || '{}');
-        const localName = localUser.student_name || localUser.username || "";
+        const localUser = (typeof getStudentSession === "function" ? getStudentSession() : null)
+          || JSON.parse(localStorage.getItem('albayan_logged_user') || '{}');
+        const localName = (localUser && (localUser.student_name || localUser.username)) || "";
         if (localName) {
           studentInput.value = localName;
+          studentInput.readOnly = true;
           if (typeof onNameInput === "function") onNameInput(true);
         } else if (!window.IS_CAPACITOR_APP) {
           // فحص الجلسة السحابية مع مهلة سريعة (800ms)
@@ -94,6 +105,7 @@ document.addEventListener("DOMContentLoaded", async () => {
             const prefillData = await prefillRes.json();
             if (prefillData.logged_in && prefillData.student_name) {
               studentInput.value = prefillData.student_name;
+              studentInput.readOnly = true;
               if (typeof onNameInput === "function") onNameInput(true);
             }
           }
@@ -104,6 +116,10 @@ document.addEventListener("DOMContentLoaded", async () => {
     // 3. قراءة إعدادات الاختبار النشط إن وجدت (مع دعم السحابة المباشر للجوال)
     try {
       let settings = null;
+      const fbBase = typeof getStudentFbBase === "function"
+        ? getStudentFbBase()
+        : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+
       if (!window.IS_CAPACITOR_APP) {
         try {
           const sCtrl = new AbortController();
@@ -121,7 +137,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         try {
           const fbCtrl = new AbortController();
           const fbTid = setTimeout(() => fbCtrl.abort(), 1500);
-          const fbSetRes = await fetch("https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app/settings.json", { signal: fbCtrl.signal });
+          const fbSetRes = await fetch(`${fbBase}/settings.json`, { signal: fbCtrl.signal });
           clearTimeout(fbTid);
           if (fbSetRes.ok) {
             settings = await fbSetRes.json();
@@ -135,22 +151,26 @@ document.addEventListener("DOMContentLoaded", async () => {
           if (titleElem) titleElem.textContent = settings.exam_title;
         }
         if (settings.duration_minutes) {
-          const duration = parseInt(settings.duration_minutes, 10);
-          if (duration > 0 && !window.examTimer) {
-            window.timeLeft = duration * 60;
-            window.totalDurationSeconds = duration * 60;
-            const timerDisplay = document.getElementById("timerDisplay");
-            if (timerDisplay) {
-              const minutes = Math.floor(window.timeLeft / 60);
-              const seconds = window.timeLeft % 60;
-              timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+          if (typeof window.applyFetchedExamDuration === "function") {
+            window.applyFetchedExamDuration(settings.duration_minutes);
+          } else {
+            const duration = parseInt(settings.duration_minutes, 10);
+            if (duration > 0 && !window.examTimer) {
+              window.timeLeft = duration * 60;
+              window.totalDurationSeconds = duration * 60;
+              const timerDisplay = document.getElementById("timerDisplay");
+              if (timerDisplay) {
+                const minutes = Math.floor(window.timeLeft / 60);
+                const seconds = window.timeLeft % 60;
+                timerDisplay.textContent = `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+              }
             }
           }
         }
       }
     } catch(e) {}
 
-    // 4. المزامنة في الخلفية مع فايربيس / الخادم لتحديث أي أسئلة جديدة
+    // 4. المزامنة في الخلفية مع فايربيس / الخادم لتحديث أي أسئلة جديدة واستعادة المسودة المحفوظة
     try {
       if (typeof fetchExamQuestionsWithFallback === "function") {
         const remoteData = await fetchExamQuestionsWithFallback();
@@ -164,6 +184,22 @@ document.addEventListener("DOMContentLoaded", async () => {
           }
         }
       }
+      if (typeof window.restoreExamDraft === "function") {
+        const draftRes = window.restoreExamDraft();
+        if (draftRes && draftRes.restored) {
+          if (typeof draftRes.timeLeft === "number" && draftRes.timeLeft > 10 && !window.isSubmitted) {
+            if (typeof window.resetTimerUI === "function") {
+              window.resetTimerUI(draftRes.timeLeft);
+              if (window.activeExamStudentName && !window.examAlreadyTaken && typeof window.startTimer === "function") {
+                window.startTimer();
+              }
+            }
+          }
+          if (typeof window.updateExamModeBannerUI === "function") {
+            window.updateExamModeBannerUI(true);
+          }
+        }
+      }
     } catch (e) {
       console.warn("Background questions sync:", e);
     }
@@ -172,7 +208,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   }
 });
 
-// Retain student progress and exam state when returning to the app without reloading
+// Auto-save exam draft & remaining timer when switching tabs or backgrounding app
 document.addEventListener("visibilitychange", () => {
-  // Never reload questions or reset state on visibilitychange to prevent loss of focus or delay
+  if (document.visibilityState === "hidden" && typeof window.saveExamDraft === "function" && !window.isSubmitted) {
+    window.saveExamDraft();
+  }
+});
+
+window.addEventListener("pagehide", () => {
+  if (typeof window.saveExamDraft === "function" && !window.isSubmitted) {
+    window.saveExamDraft();
+  }
 });
