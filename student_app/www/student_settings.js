@@ -161,11 +161,45 @@ function resetSettingsFirebaseConfig() {
   }
 }
 
+function applySchoolConnectCodeInStudentApp() {
+  const raw = (document.getElementById("settingsSchoolCodeInput")?.value || "").trim();
+  if (!raw) {
+    setSettingsFbMsg("يرجى لصق كود ربط المدرسة أولاً.", false);
+    return;
+  }
+  try {
+    let parsed = null;
+    if (raw.startsWith("ALBAYAN-SCHOOL:")) {
+      const b64 = raw.slice("ALBAYAN-SCHOOL:".length).trim();
+      const json = decodeURIComponent(escape(atob(b64)));
+      parsed = JSON.parse(json);
+    } else if (/^https?:\/\//i.test(raw)) {
+      parsed = { databaseURL: raw };
+    } else {
+      parsed = JSON.parse(raw);
+    }
+    if (!parsed || !parsed.databaseURL) {
+      setSettingsFbMsg("كود الربط غير صالح. تأكد من نسخه كاملاً من تطبيق الإدارة.", false);
+      return;
+    }
+    const urlEl = document.getElementById("settingsFbUrlInput");
+    const keyEl = document.getElementById("settingsFbApiKeyInput");
+    const projEl = document.getElementById("settingsFbProjectIdInput");
+    if (urlEl) urlEl.value = parsed.databaseURL || "";
+    if (keyEl) keyEl.value = parsed.apiKey || "";
+    if (projEl) projEl.value = parsed.projectId || "";
+    setSettingsFbMsg("تم استخراج إعدادات المدرسة بنجاح — اضغط «حفظ وتطبيق» لإكمال الربط.", true);
+  } catch (e) {
+    setSettingsFbMsg("تعذر قراءة كود الربط. تأكد من نسخه بشكل صحيح.", false);
+  }
+}
+
 window.openSettingsFirebaseModal = openSettingsFirebaseModal;
 window.closeSettingsFirebaseModal = closeSettingsFirebaseModal;
 window.testSettingsFirebaseConnection = testSettingsFirebaseConnection;
 window.handleSaveSettingsFirebaseConfig = handleSaveSettingsFirebaseConfig;
 window.resetSettingsFirebaseConfig = resetSettingsFirebaseConfig;
+window.applySchoolConnectCodeInStudentApp = applySchoolConnectCodeInStudentApp;
 
 // 1. Theme Selection & Toggle
 function initThemeSelectionUI() {

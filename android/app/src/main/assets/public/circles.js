@@ -1633,6 +1633,23 @@ async function openCreateCircleModal() {
 
   if (window.lucide) lucide.createIcons();
   populateTeachersDropdown(null).catch(() => {});
+  if (typeof populateCircleTemplateSelect === "function") populateCircleTemplateSelect(null);
+}
+
+function populateCircleTemplateSelect(circleId) {
+  const sel = document.getElementById("circleTemplateSelect");
+  if (!sel || !window.AlbayanRecordsCenter) return;
+  const st = window.AlbayanRecordsCenter.loadStateLocal();
+  const defTpl = window.AlbayanRecordsCenter.getTemplateById(st.defaultTemplateId);
+  let html = `<option value="default">السجل الافتراضي (${defTpl ? defTpl.name : 'الشامل'})</option>`;
+  (st.templates || []).forEach(t => {
+    const maxT = window.AlbayanRecordsCenter.getTemplateMaxTotal(t);
+    html += `<option value="${t.id}">${t.name} (${maxT} درجة)</option>`;
+  });
+  sel.innerHTML = html;
+  const cleanCid = circleId ? window.AlbayanRecordsCenter.normalizeCircleKey(circleId) : "";
+  const boundId = (cleanCid && st.circleBindings && st.circleBindings[cleanCid]) ? st.circleBindings[cleanCid] : "default";
+  sel.value = boundId;
 }
 
 async function openEditCircleModal(event, circleId, circleName, circleDescription, teacherId) {
@@ -1662,6 +1679,7 @@ async function openEditCircleModal(event, circleId, circleName, circleDescriptio
 
   if (window.lucide) lucide.createIcons();
   populateTeachersDropdown(tId).catch(() => {});
+  if (typeof populateCircleTemplateSelect === "function") populateCircleTemplateSelect(cleanCid);
 }
 
 async function saveCircleForm(e) {
@@ -1670,6 +1688,7 @@ async function saveCircleForm(e) {
   const name = document.getElementById("circleName").value.trim();
   const description = document.getElementById("circleDescription").value.trim();
   const teacher_id = document.getElementById("circleTeacher")?.value || null;
+  const selectedTemplateId = document.getElementById("circleTemplateSelect")?.value || "default";
 
   if (!name) {
     alert("الرجاء إدخال اسم الحلقة.");
@@ -1700,6 +1719,10 @@ async function saveCircleForm(e) {
 
   closeModal("circleModal");
   closeModal("createCircleModal");
+
+  if (window.AlbayanRecordsCenter && typeof window.AlbayanRecordsCenter.bindCircleToTemplate === "function") {
+    window.AlbayanRecordsCenter.bindCircleToTemplate(cleanCid, selectedTemplateId).catch(() => {});
+  }
 
   if (window.CirclesService && typeof window.CirclesService.saveCircle === 'function') {
     const res = await window.CirclesService.saveCircle(circleData, { isEdit });
@@ -1741,6 +1764,10 @@ async function confirmDeleteCurrentCircle() {
 
   closeModal("circleModal");
   closeModal("createCircleModal");
+
+  if (window.AlbayanRecordsCenter && typeof window.AlbayanRecordsCenter.bindCircleToTemplate === "function") {
+    window.AlbayanRecordsCenter.bindCircleToTemplate(cleanCid, selectedTemplateId).catch(() => {});
+  }
   if (String(normalizeCircleId(activeCircleId)) === String(circleId)) {
     closeCircleRoster();
   }

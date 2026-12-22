@@ -319,6 +319,7 @@
         <a href="admin.html" class="nav-link"><i data-lucide="file-text" style="width:18px; height:18px;"></i> بنك الاختبارات</a>
         <a href="analytics.html" class="nav-link"><i data-lucide="bar-chart-3" style="width:18px; height:18px;"></i> الإحصائيات والنتائج</a>
         <a href="circles.html" class="nav-link"><i data-lucide="book-open" style="width:18px; height:18px;"></i> الحلقات القرآنية</a>
+        <a href="records_center.html" class="nav-link"><i data-lucide="layout-grid" style="width:18px; height:18px;"></i> مركز السجلات</a>
         <a href="student_cv.html" class="nav-link" id="studentCvMenuLink"><i data-lucide="contact-2" style="width:18px; height:18px;"></i> السيرة الذاتية للطلاب</a>
         <a href="certificates.html" class="nav-link"><i data-lucide="award" style="width:18px; height:18px;"></i> استوديو الشهادات</a>
         <a href="users.html" class="nav-link" id="usersMenuLink"><i data-lucide="users" style="width:18px; height:18px;"></i> المستخدمون والحسابات</a>
@@ -353,8 +354,18 @@
         </span>
       </a>
 
-      <!-- Featured 2-Column Tools Grid -->
+      <!-- Featured Tools Grid -->
       <section class="more-featured-grid" aria-label="الأدوات الأساسية">
+        <a href="records_center.html" class="more-featured-card" id="linkRecordsCenter">
+          <div class="more-icon-pill">
+            <i data-lucide="layout-grid"></i>
+          </div>
+          <div class="more-featured-meta">
+            <strong>مركز السجلات</strong>
+            <small>استوديو تصميم وربط السجلات</small>
+          </div>
+        </a>
+
         <a href="certificates.html" class="more-featured-card" id="linkCertificates">
           <div class="more-icon-pill">
             <i data-lucide="award"></i>
@@ -374,21 +385,17 @@
             <small>المستخدمون والصلاحيات</small>
           </div>
         </a>
-      </section>
 
-      <!-- Horizontal Settings Card -->
-      <a href="settings.html" class="more-row-card" id="linkSettings">
-        <div class="more-icon-pill">
-          <i data-lucide="settings"></i>
-        </div>
-        <div class="more-row-body">
-          <strong>إعدادات الحساب والمظهر</strong>
-          <small>مدة السجل، المظهر، الخطوط، والنسخ الاحتياطي</small>
-        </div>
-        <span class="more-row-chevron">
-          <i data-lucide="chevron-left" style="width:18px; height:18px;"></i>
-        </span>
-      </a>
+        <a href="settings.html" class="more-featured-card" id="linkSettings">
+          <div class="more-icon-pill">
+            <i data-lucide="settings"></i>
+          </div>
+          <div class="more-featured-meta">
+            <strong>الإعدادات</strong>
+            <small>المدة والمظهر والنسخ</small>
+          </div>
+        </a>
+      </section>
 
       <!-- Standalone Logout Button -->
       <button type="button" class="more-logout-btn" id="linkLogout" onclick="handleLogout()">

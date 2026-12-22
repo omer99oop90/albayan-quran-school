@@ -162,6 +162,18 @@
         <span class="row-badge-pill neutral" id="firebaseConfigBadge">الافتراضية</span>
         <span class="row-chevron"><i data-lucide="chevron-left"></i></span>
       </button>
+
+      <button type="button" class="settings-row-item clickable" id="rowInstallStudentApp" onclick="openInstallStudentAppSheet()">
+        <div class="row-icon-circle">
+          <i data-lucide="smartphone"></i>
+        </div>
+        <div class="row-content">
+          <span class="row-title">تثبيت تطبيق الطلاب</span>
+          <span class="row-subtitle" id="installStudentAppSubtitle">تنزيل تطبيق بيان الطالب ومشاركة كود ربط مدرستك</span>
+        </div>
+        <span class="row-badge-pill neutral" id="installStudentAppBadge">APK</span>
+        <span class="row-chevron"><i data-lucide="chevron-left"></i></span>
+      </button>
     </section>
 
     <!-- Professional Bottom Logout Button -->
@@ -647,6 +659,55 @@
           <span>استعادة الإعداد الافتراضي (مدرسة البيان)</span>
         </button>
       </form>
+    </div>
+  </div>
+
+  <!-- Sheet 9: Install & Connect Student App -->
+  <div class="bottom-sheet" id="sheet-install-student-app">
+    <div class="sheet-handle-bar"></div>
+    <div class="sheet-header">
+      <div class="sheet-title-group">
+        <div class="sheet-icon-bubble"><i data-lucide="smartphone"></i></div>
+        <div>
+          <h3>تثبيت تطبيق الطلاب</h3>
+          <p>تطبيق «بيان الطالب» المربوط بقاعدة بيانات مدرستك</p>
+        </div>
+      </div>
+      <button type="button" class="btn-sheet-close" onclick="closeSheet('sheet-install-student-app')" title="إغلاق" aria-label="إغلاق">
+        <i data-lucide="x"></i>
+      </button>
+    </div>
+    <div class="sheet-body" style="display:flex; flex-direction:column; gap:14px;">
+      <div style="padding:12px 14px; border-radius:14px; border:1px solid var(--border, #e2e8f0); background:var(--surface-2, #f8fafc); display:flex; flex-direction:column; gap:6px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+          <span style="font-size:12.5px; font-weight:800; color:var(--muted, #64748b);">قاعدة البيانات النشطة حالياً:</span>
+          <span class="row-badge-pill neutral" id="studentAppDbStatusPill">الافتراضية</span>
+        </div>
+        <div id="studentAppDbHostText" dir="ltr" style="font-size:12px; font-weight:700; color:var(--text, #0f172a); word-break:break-all;"></div>
+      </div>
+
+      <button type="button" class="btn-action-primary" id="btnDownloadStudentApk" onclick="downloadStudentAppApk()" style="width:100%; justify-content:center;">
+        <i data-lucide="download" style="width:18px; height:18px;"></i>
+        <span>تنزيل وتثبيت تطبيق الطلاب (APK)</span>
+      </button>
+
+      <div style="padding:12px 14px; border-radius:14px; border:1px solid var(--border, #e2e8f0); background:var(--surface-2, #f8fafc); display:flex; flex-direction:column; gap:8px;">
+        <label for="schoolStudentConnectCode" style="font-size:13px; font-weight:800; color:var(--text, #0f172a);">كود ربط المدرسة السريع للطلاب</label>
+        <p style="margin:0; font-size:12px; color:var(--muted, #64748b); line-height:1.55;">
+          للمدارس الأخرى التي تستخدم قاعدة بيانات Firebase خاصة بها: انسخ هذا الكود أو شاركه مع الطلاب ليقوموا بلصقه في «إعدادات قاعدة بيانات المدرسة» داخل تطبيق الطلاب ليرتبط بمدرستك بضغطة واحدة.
+        </p>
+        <textarea id="schoolStudentConnectCode" readonly rows="3" dir="ltr" style="width:100%; box-sizing:border-box; padding:10px; border-radius:10px; border:1px solid var(--border, #cbd5e1); background:var(--surface, #ffffff); color:var(--text, #0f172a); font-family:monospace; font-size:11.5px; resize:none;"></textarea>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="btn-action-cancel" onclick="copySchoolStudentConnectCode()" style="flex:1; justify-content:center;">
+            <i data-lucide="copy" style="width:16px; height:16px;"></i>
+            <span>نسخ الكود</span>
+          </button>
+          <button type="button" class="btn-action-primary" onclick="shareStudentAppBundle()" style="flex:1.2; justify-content:center;">
+            <i data-lucide="share-2" style="width:16px; height:16px;"></i>
+            <span>مشاركة للطلاب</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 

@@ -712,6 +712,7 @@
         <a href="admin.html" class="menu-item"><i data-lucide="file-text" style="width:18px; height:18px;"></i> إدارة الاختبارات</a>
         <a href="analytics.html" class="menu-item"><i data-lucide="bar-chart-3" style="width:18px; height:18px;"></i> الإحصائيات المتقدمة</a>
         <a href="student_cv.html" class="menu-item" id="studentCvMenuLink"><i data-lucide="contact" style="width:18px; height:18px;"></i> السيرة الذاتية للطالب</a>
+        <a href="records_center.html" class="menu-item" id="recordsCenterMenuLink"><i data-lucide="layout-grid" style="width:18px; height:18px;"></i> مركز السجلات</a>
         <a href="certificates.html" class="menu-item" id="certificatesMenuLink"><i data-lucide="award" style="width:18px; height:18px;"></i> استوديو الشهادات</a>
         <a href="users.html" class="menu-item" id="usersMenuLink"><i data-lucide="user-cog" style="width:18px; height:18px;"></i> إدارة المستخدمين</a>
         <a href="settings.html" class="menu-item"><i data-lucide="settings" style="width:18px; height:18px;"></i> إعدادات الحساب</a>
@@ -891,6 +892,15 @@
             <option value="">-- بدون تحديد / إدارة عامة --</option>
           </select>
         </div>
+        <div class="field" id="circleTemplateField">
+          <label for="circleTemplateSelect" style="font-weight:700; font-size:13px; margin-bottom:6px; display:flex; align-items:center; justify-content:space-between;">
+            <span>قالب السجل (مركز السجلات)</span>
+            <a href="records_center.html" style="font-size:11.5px; color:var(--primary, #2563eb); text-decoration:none; font-weight:800;">تخصيص السجلات ↗</a>
+          </label>
+          <select id="circleTemplateSelect" style="width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--line); background:var(--card-bg, #ffffff); color:var(--text); font-size:14px; box-sizing:border-box; outline:none;">
+            <option value="default">السجل الافتراضي</option>
+          </select>
+        </div>
         <div class="field">
           <label for="circleDescription" style="font-weight:700; font-size:13px; margin-bottom:6px; display:block;">وصف أو ملاحظات الحلقة</label>
           <input type="text" id="circleDescription" placeholder="وصف الفئة أو الفترة الزمنية" autocomplete="off" style="width:100%; padding:12px 14px; border-radius:12px; border:1px solid var(--line); font-size:14px; box-sizing:border-box;">
@@ -1045,6 +1055,7 @@
   <script src="mobile-db.js?v=3.0"></script>
   <script src="firebase-client.js?v=3.0"></script>
   <script src="mobile_bottom_nav.js?v=2.0"></script>
-  <script src="circles.js?v=8.0"></script>
+  <script src="records_center_engine.js?v=1.0"></script>
+  <script src="circles.js?v=9.0"></script>
 </body>
 </html>

@@ -344,21 +344,7 @@ function clampAnalyticsFsZoom(val) {
 
 function getAnalyticsFsViewportRect(el) {
   if (!el) return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 };
-  const rect = el.getBoundingClientRect();
-  const zoom = window._anFsZoom || 1;
-  if (Math.abs(zoom - 1) < 0.005 || !el.offsetWidth) return rect;
-  const ratio = rect.width / el.offsetWidth;
-  if (Math.abs(ratio - 1) < Math.abs(ratio - zoom)) {
-    return {
-      top: rect.top * zoom,
-      bottom: rect.bottom * zoom,
-      left: rect.left * zoom,
-      right: rect.right * zoom,
-      width: rect.width * zoom,
-      height: rect.height * zoom
-    };
-  }
-  return rect;
+  return el.getBoundingClientRect();
 }
 
 function updateAnalyticsFsZoomBadge(scale) {
@@ -376,17 +362,53 @@ function updateAnalyticsFsZoomBadge(scale) {
 
 function applyAnalyticsFullscreenZoom(scale) {
   const stage = document.getElementById("anFullscreenZoomStage");
+  const sizer = document.getElementById("anFullscreenZoomSizer");
+  const body = document.getElementById("anFullscreenBody");
   const clamped = clampAnalyticsFsZoom(scale);
   window._anFsZoom = clamped;
 
   if (stage) {
-    const supportsZoom = typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("zoom", "1");
-    if (supportsZoom) {
-      stage.style.zoom = Math.abs(clamped - 1) < 0.005 ? "" : String(clamped);
+    const isReset = Math.abs(clamped - 1) < 0.005;
+    if (isReset) {
+      stage.style.zoom = "";
+      stage.style.position = "";
+      stage.style.top = "";
+      stage.style.right = "";
+      stage.style.left = "";
+      stage.style.width = "";
       stage.style.transform = "";
+      stage.style.transformOrigin = "";
+      if (sizer) {
+        sizer.style.width = "";
+        sizer.style.height = "";
+        sizer.classList.remove("is-zoomed");
+      }
+      if (body) body.classList.remove("is-zoomed");
+      // Capture fresh unscaled base dimensions for subsequent pinch-zoom
+      stage._baseW = stage.offsetWidth || 0;
+      stage._baseH = stage.offsetHeight || 0;
     } else {
-      stage.style.transformOrigin = "top right";
-      stage.style.transform = Math.abs(clamped - 1) < 0.005 ? "" : `scale(${clamped})`;
+      const baseW = stage._baseW || stage.offsetWidth || 320;
+      const baseH = stage._baseH || stage.offsetHeight || 320;
+      stage._baseW = baseW;
+      stage._baseH = baseH;
+
+      const isRtl = !body || getComputedStyle(body).direction !== "ltr";
+      stage.style.zoom = "";
+      stage.style.position = "absolute";
+      stage.style.top = "0";
+      stage.style.right = isRtl ? "0" : "";
+      stage.style.left = isRtl ? "" : "0";
+      stage.style.width = `${baseW}px`;
+      stage.style.transformOrigin = isRtl ? "top right" : "top left";
+      stage.style.transform = `scale(${clamped})`;
+
+      if (sizer) {
+        sizer.style.width = `${Math.ceil(baseW * clamped)}px`;
+        sizer.style.height = `${Math.ceil(baseH * clamped)}px`;
+        sizer.classList.add("is-zoomed");
+      }
+      if (body) body.classList.add("is-zoomed");
     }
   }
 
@@ -445,13 +467,18 @@ function openAnalyticsCardFullscreen(cardEl) {
     });
   }
 
+  const sizer = document.createElement("div");
+  sizer.id = "anFullscreenZoomSizer";
+  sizer.className = "an-fs-zoom-sizer";
+
   const stage = document.createElement("div");
   stage.id = "anFullscreenZoomStage";
   stage.className = "an-fs-zoom-stage";
   stage.appendChild(clone);
+  sizer.appendChild(stage);
 
   body.innerHTML = "";
-  body.appendChild(stage);
+  body.appendChild(sizer);
   body.scrollTop = 0;
   body.scrollLeft = 0;
 
@@ -941,7 +968,7 @@ async function buildServerlessAnalytics(year, month, requestedExamId, externalSi
   if (isOnline) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3200);
+      const timeoutId = setTimeout(() => controller.abort(), 10000);
       const onExternalAbort = () => controller.abort();
       if (externalSignal) {
         if (externalSignal.aborted) controller.abort();
@@ -949,13 +976,13 @@ async function buildServerlessAnalytics(year, month, requestedExamId, externalSi
       }
 
       const [cRes, sRes, recRes, eRes, rRes, setRes, uRes] = await Promise.all([
-        fetch(`${rtdbBase}/circles.json`, { signal: controller.signal }).catch(() => null),
-        fetch(`${rtdbBase}/students.json`, { signal: controller.signal }).catch(() => null),
-        fetch(`${rtdbBase}/student_records.json`, { signal: controller.signal }).catch(() => null),
-        fetch(`${rtdbBase}/exams.json`, { signal: controller.signal }).catch(() => null),
-        fetch(`${rtdbBase}/results.json`, { signal: controller.signal }).catch(() => null),
-        fetch(`${rtdbBase}/settings.json`, { signal: controller.signal }).catch(() => null),
-        fetch(`${rtdbBase}/users.json`, { signal: controller.signal }).catch(() => null)
+        fetch(`${rtdbBase}/circles.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${rtdbBase}/students.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${rtdbBase}/student_records.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${rtdbBase}/exams.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${rtdbBase}/results.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${rtdbBase}/settings.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null),
+        fetch(`${rtdbBase}/users.json`, { signal: controller.signal, cache: "no-store" }).catch(() => null)
       ]);
       clearTimeout(timeoutId);
       if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
@@ -1074,6 +1101,9 @@ async function buildServerlessAnalytics(year, month, requestedExamId, externalSi
   let results = [];
   if (rawResults) {
     results = unwrapFirebaseCollection(rawResults, "results_");
+    try {
+      localStorage.setItem("cached_results_list", JSON.stringify(results));
+    } catch (e) {}
   } else {
     try {
       const raw = localStorage.getItem("cached_results_list") || localStorage.getItem("albayan_cached_results");
@@ -1118,13 +1148,22 @@ async function buildServerlessAnalytics(year, month, requestedExamId, externalSi
     })
     .map(({ _matchedActiveCircle, ...rest }) => rest);
 
-  exams = (exams || [])
+  const examDedupMap = new Map();
+  (exams || [])
     .filter(e => e && !e.deleted && e.is_deleted !== 1 && e.is_deleted !== true)
-    .map((e, idx) => ({
-      ...e,
-      id: normalizeEntityId(e.id !== undefined ? e.id : idx + 1, "exams_") || String(idx + 1),
-      title: e.title || `اختبار ${idx + 1}`
-    }));
+    .forEach((e, idx) => {
+      const normExamId = normalizeEntityId(e.id !== undefined ? e.id : idx + 1, "exams_") || String(idx + 1);
+      const normalizedExam = {
+        ...e,
+        id: normExamId,
+        title: e.title || `اختبار ${idx + 1}`
+      };
+      const existing = examDedupMap.get(normExamId);
+      if (!existing || (!String(e._fbKey || "").startsWith("exams_") && String(existing._fbKey || "").startsWith("exams_"))) {
+        examDedupMap.set(normExamId, normalizedExam);
+      }
+    });
+  exams = Array.from(examDedupMap.values());
 
   results = (results || [])
     .filter(r => r && !r.deleted && r.is_deleted !== 1 && r.is_deleted !== true)

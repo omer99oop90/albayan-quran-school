@@ -3962,12 +3962,28 @@ html[data-theme="dark"] .comparison-metric-select {
   background: var(--an-surface, #f8fafc);
 }
 
-.an-fs-zoom-stage {
+.an-fs-body.is-zoomed {
+  display: block;
+}
+
+.an-fs-zoom-sizer {
+  position: relative;
   margin: auto 0;
   width: 100%;
   min-width: 100%;
+  box-sizing: border-box;
+}
+
+.an-fs-zoom-sizer.is-zoomed {
+  margin: 0;
+  min-width: 0;
+}
+
+.an-fs-zoom-stage {
+  width: 100%;
   transform-origin: top right;
   box-sizing: border-box;
+  will-change: transform;
 }
 
 button.an-fs-zoom-reset-pill,

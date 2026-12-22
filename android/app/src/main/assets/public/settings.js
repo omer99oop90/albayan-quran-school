@@ -1490,3 +1490,161 @@ window.openFirebaseConfigSheet = openFirebaseConfigSheet;
 window.testFirebaseConnectionFromSettings = testFirebaseConnectionFromSettings;
 window.handleSaveFirebaseConfig = handleSaveFirebaseConfig;
 window.resetFirebaseConfigFromSettings = resetFirebaseConfigFromSettings;
+
+/* ============================================================================
+   INSTALL & CONNECT STUDENT APP (تثبيت تطبيق الطلاب وربطه بالمدرسة)
+   ============================================================================ */
+const STUDENT_APP_RELEASES_API = "https://api.github.com/repos/omer99oop90/albayan-quran-school/releases";
+const STUDENT_APP_RELEASES_FALLBACK = "https://github.com/omer99oop90/albayan-quran-school/releases";
+let _cachedStudentApkUrl = "";
+
+function buildSchoolStudentConnectCode() {
+  const api = getFbConfigApi();
+  const cfg = api ? api.getConfig() : {
+    databaseURL: "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app",
+    apiKey: "",
+    projectId: ""
+  };
+  const payload = {
+    v: 1,
+    databaseURL: cfg.databaseURL || "",
+    apiKey: cfg.apiKey || "",
+    projectId: cfg.projectId || ""
+  };
+  try {
+    const json = JSON.stringify(payload);
+    const b64 = btoa(unescape(encodeURIComponent(json)));
+    return `ALBAYAN-SCHOOL:${b64}`;
+  } catch (e) {
+    return cfg.databaseURL || "";
+  }
+}
+
+async function resolveLatestStudentApkUrl() {
+  if (_cachedStudentApkUrl) return _cachedStudentApkUrl;
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 5000);
+    const res = await fetch(STUDENT_APP_RELEASES_API, { signal: ctrl.signal, cache: "no-store" });
+    clearTimeout(tid);
+    if (res && res.ok) {
+      const releases = await res.json();
+      if (Array.isArray(releases)) {
+        for (const rel of releases) {
+          const assets = Array.isArray(rel.assets) ? rel.assets : [];
+          const studentAsset = assets.find(a => a && /AlbayanStudent.*\.apk$/i.test(String(a.name || "")));
+          if (studentAsset && studentAsset.browser_download_url) {
+            _cachedStudentApkUrl = studentAsset.browser_download_url;
+            return _cachedStudentApkUrl;
+          }
+        }
+      }
+    }
+  } catch (e) {}
+  return STUDENT_APP_RELEASES_FALLBACK;
+}
+
+function openInstallStudentAppSheet() {
+  const api = getFbConfigApi();
+  const cfg = api ? api.getConfig() : {};
+  const isCustom = api && typeof api.isCustomConfig === "function" ? api.isCustomConfig() : false;
+
+  const pill = document.getElementById("studentAppDbStatusPill");
+  const hostEl = document.getElementById("studentAppDbHostText");
+  const codeEl = document.getElementById("schoolStudentConnectCode");
+
+  if (pill) {
+    pill.textContent = isCustom ? "مخصصة للمدرسة" : "الافتراضية";
+    pill.className = `row-badge-pill ${isCustom ? "success" : "neutral"}`;
+  }
+  if (hostEl) {
+    let host = cfg.databaseURL || "bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+    try { host = new URL(cfg.databaseURL).hostname; } catch (e) {}
+    hostEl.textContent = host;
+  }
+  if (codeEl) {
+    codeEl.value = buildSchoolStudentConnectCode();
+  }
+
+  openSheet("sheet-install-student-app");
+  safeCreateIcons();
+  resolveLatestStudentApkUrl().catch(() => {});
+}
+
+async function downloadStudentAppApk() {
+  const btn = document.getElementById("btnDownloadStudentApk");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i data-lucide="loader-2" class="spin" style="width:16px; height:16px;"></i><span>جاري تجهيز رابط التنزيل...</span>`;
+    safeCreateIcons();
+  }
+  const url = await resolveLatestStudentApkUrl();
+  if (btn) {
+    btn.disabled = false;
+    btn.innerHTML = `<i data-lucide="download" style="width:18px; height:18px;"></i><span>تنزيل وتثبيت تطبيق الطلاب (APK)</span>`;
+    safeCreateIcons();
+  }
+  try {
+    window.open(url, "_blank", "noopener,noreferrer");
+  } catch (e) {
+    window.location.href = url;
+  }
+  showAlert("تم فتح رابط تنزيل تطبيق بيان الطالب (AlbayanStudent.apk).", true);
+}
+
+async function copySchoolStudentConnectCode() {
+  const code = buildSchoolStudentConnectCode();
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(code);
+    } else {
+      const ta = document.getElementById("schoolStudentConnectCode");
+      if (ta) {
+        ta.select();
+        document.execCommand("copy");
+      }
+    }
+    showAlert("تم نسخ كود ربط المدرسة بنجاح ✓", true);
+  } catch (e) {
+    showAlert("يرجى تحديد الكود ونسخه يدوياً.", false);
+  }
+}
+
+async function shareStudentAppBundle() {
+  const code = buildSchoolStudentConnectCode();
+  const apkUrl = await resolveLatestStudentApkUrl();
+  const shareText = [
+    "📲 تطبيق «بيان الطالب» للاختبارات والدرجات",
+    "",
+    "1️⃣ رابط تنزيل التطبيق (أندرويد):",
+    apkUrl,
+    "",
+    "2️⃣ كود ربط المدرسة (لصقه في إعدادات قاعدة بيانات المدرسة داخل تطبيق الطلاب):",
+    code
+  ].join("\n");
+
+  if (navigator.share && typeof navigator.share === "function") {
+    try {
+      await navigator.share({
+        title: "تطبيق بيان الطالب",
+        text: shareText
+      });
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+  }
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(shareText);
+      showAlert("تم نسخ رسالة التنزيل وكود الربط — يمكنك لصقها مباشرة في واتساب للطلاب ✓", true);
+      return;
+    }
+  } catch (e) {}
+  showAlert("تم تجهيز كود الربط أعلاه.", true);
+}
+
+window.openInstallStudentAppSheet = openInstallStudentAppSheet;
+window.downloadStudentAppApk = downloadStudentAppApk;
+window.copySchoolStudentConnectCode = copySchoolStudentConnectCode;
+window.shareStudentAppBundle = shareStudentAppBundle;

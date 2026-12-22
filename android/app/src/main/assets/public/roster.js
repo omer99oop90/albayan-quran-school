@@ -505,10 +505,7 @@ function getTrueViewportRect(el) {
 
 function updateTableZoomBadge(scale) {
   const pill = document.getElementById("tableZoomResetPill");
-  const txt = document.getElementById("tableZoomPercentText");
-  if (!pill || !txt) return;
-  const pct = Math.round(scale * 100);
-  txt.textContent = `${pct}%`;
+  if (!pill) return;
   if (Math.abs(scale - 1) >= 0.02) {
     pill.classList.add("visible");
   } else {
@@ -1015,21 +1012,116 @@ async function loadStudents(forceRemote = false) {
   }
 }
 
+function getActiveRosterTemplate() {
+  if (window.AlbayanRecordsCenter && typeof window.AlbayanRecordsCenter.getTemplateForCircle === "function") {
+    return window.AlbayanRecordsCenter.getTemplateForCircle(activeCircleId);
+  }
+  return null;
+}
+
+function getActiveRosterColspan(tpl) {
+  const activeTpl = tpl || getActiveRosterTemplate();
+  if (!activeTpl || !window.AlbayanRecordsCenter) return 18;
+  const cols = window.AlbayanRecordsCenter.getEnabledColumns(activeTpl);
+  const maxTotal = window.AlbayanRecordsCenter.getTemplateMaxTotal(activeTpl);
+  let count = 2 + cols.length + 1; // #, name, enabled columns, actions
+  if (activeTpl.showTotal !== false && maxTotal > 0) count++;
+  if (activeTpl.showPercentage !== false && maxTotal > 0) count++;
+  if (activeTpl.showGradeBadge && maxTotal > 0) count++;
+  return count;
+}
+
+let _lastRenderedTemplateSig = "";
+function renderRosterTableHeader(tpl) {
+  const activeTpl = tpl || getActiveRosterTemplate();
+  if (!activeTpl || !window.AlbayanRecordsCenter) return false;
+  const thead = document.getElementById("rosterTableHead");
+  const badge = document.getElementById("rosterTemplateBadge");
+  const cols = window.AlbayanRecordsCenter.getEnabledColumns(activeTpl);
+  const maxTotal = window.AlbayanRecordsCenter.getTemplateMaxTotal(activeTpl);
+
+  if (badge) {
+    badge.textContent = activeTpl.name || "سجل الطلاب";
+    if (activeTpl.accentColor && !activeTpl.isSystemDefault) {
+      badge.style.borderColor = activeTpl.accentColor;
+      badge.style.color = activeTpl.accentColor;
+    } else {
+      badge.style.borderColor = "";
+      badge.style.color = "";
+    }
+  }
+
+  const sig = JSON.stringify({
+    id: activeTpl.id,
+    maxTotal,
+    showTotal: activeTpl.showTotal !== false,
+    showPercentage: activeTpl.showPercentage !== false,
+    showGradeBadge: Boolean(activeTpl.showGradeBadge),
+    cols: cols.map(c => `${c.key}|${c.label}|${c.type}|${c.maxMark || ""}|${c.group || ""}`)
+  });
+
+  if (thead) {
+    const hasGroups = cols.some(c => c.group);
+    let row1 = `<th ${hasGroups ? 'rowspan="2"' : ''}>#</th>`;
+    row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="min-width:140px;">اسم الطالب</th>`;
+    let row2 = "";
+
+    for (let i = 0; i < cols.length; i++) {
+      const c = cols[i];
+      if (hasGroups && c.group) {
+        let span = 1;
+        while (i + span < cols.length && cols[i + span].group === c.group) span++;
+        row1 += `<th colspan="${span}" style="text-align:center; border-bottom:1px solid var(--line); padding-bottom:6px;">${escapeHtml(c.group)}</th>`;
+        for (let j = i; j < i + span; j++) {
+          const gc = cols[j];
+          const maxHtml = (gc.type === "mark" || gc.type === "auto_attendance") && gc.maxMark
+            ? ` <small style="font-size:10px; font-weight:normal; color:var(--muted);">(${gc.maxMark})</small>` : "";
+          row2 += `<th style="font-size:12px; font-weight:700; text-align:center;">${escapeHtml(gc.label)}${maxHtml}</th>`;
+        }
+        i += span - 1;
+      } else {
+        const maxHtml = (c.type === "mark" || c.type === "auto_attendance") && c.maxMark
+          ? ` <small style="font-size:10px; font-weight:normal; color:var(--muted);">(${c.maxMark})</small>` : "";
+        row1 += `<th ${hasGroups ? 'rowspan="2"' : ''}>${escapeHtml(c.label)}${maxHtml}</th>`;
+      }
+    }
+
+    if (activeTpl.showTotal !== false && maxTotal > 0) {
+      row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="min-width:95px; text-align:center;">المجموع <small style="font-size:10px; font-weight:normal; color:var(--muted);">(${maxTotal})</small></th>`;
+    }
+    if (activeTpl.showPercentage !== false && maxTotal > 0) {
+      row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="min-width:80px; text-align:center;">النسبة <small style="font-size:10px; font-weight:normal; color:var(--muted);">(%)</small></th>`;
+    }
+    if (activeTpl.showGradeBadge && maxTotal > 0) {
+      row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="min-width:92px; text-align:center;">التقدير</th>`;
+    }
+    row1 += `<th ${hasGroups ? 'rowspan="2"' : ''}>الإجراءات</th>`;
+
+    thead.innerHTML = hasGroups ? `<tr>${row1}</tr><tr>${row2}</tr>` : `<tr>${row1}</tr>`;
+  }
+
+  const changed = _lastRenderedTemplateSig !== "" && _lastRenderedTemplateSig !== sig;
+  _lastRenderedTemplateSig = sig;
+  return changed;
+}
+window.renderRosterTableHeader = renderRosterTableHeader;
+
 function renderEmptyState(msg) {
   const tbody = document.getElementById("studentsTableBody");
   if (!tbody) return;
+  renderRosterTableHeader();
+  const colsCount = getActiveRosterColspan();
   tbody.innerHTML = `
     <tr>
-      <td colspan="18" style="text-align:center; padding:24px; color:var(--muted); font-size:14px;">${msg}</td>
+      <td colspan="${colsCount}" style="text-align:center; padding:24px; color:var(--muted); font-size:14px;">${msg}</td>
     </tr>
     <tr>
-      <td colspan="18" onclick="openQuickAddStudentModal()" style="text-align:center; padding:16px; color:#2563eb; font-weight:700; font-size:15px; background:#eff6ff; border:2px dashed #93c5fd; cursor:pointer; border-radius:12px;">
+      <td colspan="${colsCount}" onclick="openQuickAddStudentModal()" style="text-align:center; padding:16px; color:#2563eb; font-weight:700; font-size:15px; background:#eff6ff; border:2px dashed #93c5fd; cursor:pointer; border-radius:12px;">
         <i data-lucide="user-plus" style="width:20px; height:20px; vertical-align:-5px; margin-left:6px;"></i> إضافة طالب جديد للحلقة
       </td>
     </tr>
   `;
   safeCreateIcons();
-  updateRosterSummaryBar([]);
 }
 
 function parseRosterMark(val) {
@@ -1038,12 +1130,18 @@ function parseRosterMark(val) {
   return isNaN(p) || p <= 0 ? "" : p;
 }
 
-function computeStudentRowMetrics(s) {
+function computeStudentRowMetrics(s, tpl) {
+  const activeTpl = tpl || getActiveRosterTemplate();
   const memoMark = (s.memo_grade !== undefined && s.memo_grade !== null && s.memo_grade !== "" && s.memo_grade !== "غير محدد" && parseFloat(s.memo_grade) > 0) ? parseFloat(s.memo_grade) : "";
   const revMark = (s.rev_grade !== undefined && s.rev_grade !== null && s.rev_grade !== "" && s.rev_grade !== "غير محدد" && parseFloat(s.rev_grade) > 0) ? parseFloat(s.rev_grade) : "";
   const sardPages = (s.sard_pages !== undefined && s.sard_pages !== null && parseFloat(s.sard_pages) > 0) ? parseFloat(s.sard_pages) : 0;
   const absentDays = s.absent_days !== undefined ? s.absent_days : 0;
-  const attendanceMark = Math.max(0, 30 - (absentDays * 0.5));
+  const penalty = (activeTpl && Number.isFinite(Number(activeTpl.attendancePenalty))) ? Number(activeTpl.attendancePenalty) : 0.5;
+  const attCol = activeTpl && window.AlbayanRecordsCenter
+    ? window.AlbayanRecordsCenter.getEnabledColumns(activeTpl).find(c => c.type === "auto_attendance")
+    : null;
+  const attMax = attCol && Number.isFinite(Number(attCol.maxMark)) ? Number(attCol.maxMark) : 30;
+  const attendanceMark = Math.max(0, Math.round((attMax - (absentDays * penalty)) * 10) / 10);
   const activityMark = (s.activity_mark !== undefined && s.activity_mark !== null && s.activity_mark !== "" && parseFloat(s.activity_mark) > 0) ? parseFloat(s.activity_mark) : "";
 
   const fiqh = parseRosterMark(s.fiqh);
@@ -1052,17 +1150,33 @@ function computeStudentRowMetrics(s) {
   const seerah = parseRosterMark(s.seerah);
 
   let totalScore = 0;
-  if (memoMark !== "") totalScore += parseFloat(memoMark);
-  if (revMark !== "") totalScore += parseFloat(revMark);
-  totalScore += attendanceMark;
-  if (activityMark !== "") totalScore += parseFloat(activityMark);
-  if (fiqh !== "") totalScore += parseFloat(fiqh);
-  if (tafsir !== "") totalScore += parseFloat(tafsir);
-  if (adhkar !== "") totalScore += parseFloat(adhkar);
-  if (seerah !== "") totalScore += parseFloat(seerah);
+  let maxTotal = 200;
+
+  if (activeTpl && window.AlbayanRecordsCenter) {
+    const enabledCols = window.AlbayanRecordsCenter.getEnabledColumns(activeTpl);
+    maxTotal = window.AlbayanRecordsCenter.getTemplateMaxTotal(activeTpl);
+    enabledCols.forEach(col => {
+      if (col.includeInTotal === false) return;
+      if (col.type === "auto_attendance") {
+        totalScore += attendanceMark;
+      } else if (col.type === "mark") {
+        const val = parseRosterMark(s[col.key]);
+        if (val !== "") totalScore += parseFloat(val);
+      }
+    });
+  } else {
+    if (memoMark !== "") totalScore += parseFloat(memoMark);
+    if (revMark !== "") totalScore += parseFloat(revMark);
+    totalScore += attendanceMark;
+    if (activityMark !== "") totalScore += parseFloat(activityMark);
+    if (fiqh !== "") totalScore += parseFloat(fiqh);
+    if (tafsir !== "") totalScore += parseFloat(tafsir);
+    if (adhkar !== "") totalScore += parseFloat(adhkar);
+    if (seerah !== "") totalScore += parseFloat(seerah);
+  }
 
   totalScore = Math.round(totalScore * 10) / 10;
-  const percentage = Math.round((totalScore / 200) * 1000) / 10;
+  const percentage = maxTotal > 0 ? Math.round((totalScore / maxTotal) * 1000) / 10 : 0;
 
   const fromSurah = s.from_surah || "";
   const fromAyah = s.from_ayah || 0;
@@ -1078,12 +1192,14 @@ function computeStudentRowMetrics(s) {
     sardPages,
     absentDays,
     attendanceMark,
+    attMax,
     activityMark,
     fiqh,
     tafsir,
     adhkar,
     seerah,
     totalScore,
+    maxTotal,
     percentage,
     fromSurah,
     fromAyah,
@@ -1093,55 +1209,21 @@ function computeStudentRowMetrics(s) {
   };
 }
 
-function updateRosterSummaryBar(list, isYearlyOverride = null) {
-  const countEl = document.getElementById("summaryStudentsCount");
-  const memoEl = document.getElementById("summaryMemoPages");
-  const sardEl = document.getElementById("summarySardPages");
-  const avgEl = document.getElementById("summaryAvgPercentage");
-  const addBtn = document.getElementById("rosterSummaryAddBtn");
-  if (!countEl || !memoEl || !sardEl || !avgEl) return;
-
-  const students = Array.isArray(list) ? list : [];
-  let totalMemoPages = 0;
-  let totalSardPages = 0;
-  let totalPct = 0;
-
-  students.forEach(s => {
-    const m = computeStudentRowMetrics(s);
-    totalMemoPages += Number(m.memoPages) || 0;
-    totalSardPages += Number(m.sardPages) || 0;
-    totalPct += Number(m.percentage) || 0;
-  });
-
-  const round1 = (val) => Math.round(val * 10) / 10;
-  const avgPct = students.length > 0 ? round1(totalPct / students.length) : 0;
-
-  countEl.textContent = formatArabicStudentsCount(students.length);
-  memoEl.textContent = `${round1(totalMemoPages)}`;
-  sardEl.textContent = `${round1(totalSardPages)}`;
-  avgEl.textContent = `${avgPct}%`;
-
-  if (addBtn) {
-    let isYearly = isYearlyOverride;
-    if (isYearly === null) {
-      const p = getPeriodFilterPayload();
-      isYearly = (p.month === "سجل نهاية السنة" || p.month === "نهاية السنة" || p.month === "المحصلة السنوية");
-    }
-    addBtn.style.display = isYearly ? "none" : "inline-flex";
-  }
-}
-
 function generateRosterRowHTML(s, idx, isYearly) {
-  const m = computeStudentRowMetrics(s);
+  const activeTpl = getActiveRosterTemplate();
+  const m = computeStudentRowMetrics(s, activeTpl);
   const {
-    memoMark, revMark, sardPages, absentDays, attendanceMark, activityMark,
-    fiqh, tafsir, adhkar, seerah, totalScore, percentage,
+    memoMark, revMark, sardPages, absentDays, attendanceMark, attMax, activityMark,
+    fiqh, tafsir, adhkar, seerah, totalScore, maxTotal, percentage,
     fromSurah, fromAyah, toSurah, toAyah, memoPages
   } = m;
 
+  const excT = (activeTpl && Number.isFinite(Number(activeTpl.excellentThreshold))) ? Number(activeTpl.excellentThreshold) : 90;
+  const passT = (activeTpl && Number.isFinite(Number(activeTpl.passThreshold))) ? Number(activeTpl.passThreshold) : 50;
+
   let pctBadgeStyle = "background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe;";
-  if (percentage >= 90) pctBadgeStyle = "background:#f0fdf4; color:#166534; border:1px solid #bbf7d0;";
-  else if (percentage >= 50) pctBadgeStyle = "background:#fffbeb; color:#b45309; border:1px solid #fde68a;";
+  if (percentage >= excT) pctBadgeStyle = "background:#f0fdf4; color:#166534; border:1px solid #bbf7d0;";
+  else if (percentage >= passT) pctBadgeStyle = "background:#fffbeb; color:#b45309; border:1px solid #fde68a;";
   else pctBadgeStyle = "background:#fff1f2; color:#e11d48; border:1px solid #fecdd3;";
 
   const revFromSurah = s.rev_from_surah || "";
@@ -1169,59 +1251,100 @@ function generateRosterRowHTML(s, idx, isYearly) {
   const memoText = formatSurahRange(fromSurah, fromAyah, toSurah, toAyah);
   const revText = formatSurahRange(revFromSurah, revFromAyah, revToSurah, revToAyah);
 
+  const enabledCols = (activeTpl && window.AlbayanRecordsCenter)
+    ? window.AlbayanRecordsCenter.getEnabledColumns(activeTpl)
+    : null;
+
+  let dynamicCellsHtml = "";
+  if (enabledCols) {
+    dynamicCellsHtml = enabledCols.map(col => {
+      const k = col.key;
+      const maxM = Number(col.maxMark) || 20;
+      const encLabel = encodeURIComponent(col.label || k);
+      const safeSid = String(s.id).replace(/'/g, "");
+
+      if (k === "memo" || (col.type === "surah_range" && k !== "rev")) {
+        return `<td data-field="${k}" class="interactive-cell surah-cell" onclick="${onCellClick(`openInlineSurahAyahDropdown(event, ${s.id}, 'memo', '${fromSurah}', ${fromAyah}, '${toSurah}', ${toAyah})`)}"><span>${memoText}</span></td>`;
+      }
+      if (k === "rev") {
+        return `<td data-field="rev" class="interactive-cell surah-cell" onclick="${onCellClick(`openInlineSurahAyahDropdown(event, ${s.id}, 'rev', '${revFromSurah}', ${revFromAyah}, '${revToSurah}', ${revToAyah})`)}"><span>${revText}</span></td>`;
+      }
+      if (col.type === "auto_pages" || k === "memo_pages") {
+        const unit = escapeHtml(col.unit || "وجه");
+        return `<td data-field="${k}" style="text-align:center; font-weight:800; color:#475569; font-size:13.5px; white-space:nowrap;"><span>${memoPages > 0 ? memoPages + ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">' + unit + (isYearly ? ' (إجمالي)' : '') + '</span>' : '-'}</span></td>`;
+      }
+      if (k === "sard_pages") {
+        const unit = escapeHtml(col.unit || "وجه");
+        return `<td data-field="sard_pages" class="interactive-cell" onclick="${onCellClick(`openInlineSardPagesDropdown(event, ${s.id}, '${sardPages}')`)}"><span style="font-weight:800; color:#475569; font-size:13.5px;">${sardPages > 0 ? sardPages + ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">' + unit + (isYearly ? ' (إجمالي)' : '') + '</span>' : '-'}</span></td>`;
+      }
+      if (col.type === "absent_days" || k === "absent_days") {
+        const unit = escapeHtml(col.unit || "أيام");
+        return `<td data-field="absent_days" class="interactive-cell" onclick="${onCellClick(`openInlineAbsentDropdown(event, ${s.id}, '${absentDays}')`)}"><span><strong>${absentDays} ${unit}${isYearly ? ' <small style="font-size:10px; color:#dc2626;">(إجمالي)</small>' : ''}</strong></span></td>`;
+      }
+      if (col.type === "auto_attendance" || k === "attendance_mark") {
+        return `<td data-field="attendance_mark" style="text-align:center; font-weight:800; color:#475569; font-size:13.5px; white-space:nowrap;"><span><strong style="color:#475569;">${attendanceMark} / ${attMax}${isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : ''}</strong></span></td>`;
+      }
+      if (col.type === "mark") {
+        const rawVal = parseRosterMark(s[k]);
+        let clickExpr = `openInlineCustomMarkDropdown(event, '${safeSid}', '${k}', '${encLabel}', ${maxM}, '${rawVal}')`;
+        if (k === "memo_grade" && maxM === 40) clickExpr = `openInlineMemoMarkDropdown(event, ${s.id}, '${memoMark}')`;
+        else if (k === "rev_grade" && maxM === 30) clickExpr = `openInlineRevMarkDropdown(event, ${s.id}, '${revMark}')`;
+        else if (k === "activity_mark" && maxM === 20) clickExpr = `openInlineActivityMarkDropdown(event, ${s.id}, '${activityMark}')`;
+        else if ((k === "fiqh" || k === "tafsir" || k === "adhkar" || k === "seerah") && maxM === 20) {
+          clickExpr = `openInlineAccompanyingMarkDropdown(event, ${s.id}, '${k}', '${rawVal}')`;
+        }
+        return `<td data-field="${k}" class="interactive-cell" onclick="${onCellClick(clickExpr)}"><span><strong style="color:#475569; font-size:13.5px;">${rawVal !== "" ? rawVal + ' / ' + maxM + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>`;
+      }
+      if (col.type === "number") {
+        const numVal = (s[k] !== undefined && s[k] !== null && parseFloat(s[k]) > 0) ? parseFloat(s[k]) : 0;
+        const unit = escapeHtml(col.unit || "");
+        const encUnit = encodeURIComponent(col.unit || "");
+        return `<td data-field="${k}" class="interactive-cell" onclick="${onCellClick(`openInlineCustomNumberDropdown(event, '${safeSid}', '${k}', '${encLabel}', '${encUnit}', '${numVal}')`)}"><span style="font-weight:800; color:#475569; font-size:13.5px;">${numVal > 0 ? numVal + (unit ? ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">' + unit + '</span>' : '') : '-'}</span></td>`;
+      }
+      if (col.type === "select") {
+        const curTxt = String(s[k] || "").trim();
+        const optsEnc = encodeURIComponent(JSON.stringify(col.options || []));
+        const curEnc = encodeURIComponent(curTxt);
+        return `<td data-field="${k}" class="interactive-cell" onclick="${onCellClick(`openInlineCustomSelectDropdown(event, '${safeSid}', '${k}', '${encLabel}', '${optsEnc}', '${curEnc}')`)}">${curTxt ? `<span style="background:rgba(37,99,235,0.1); color:#1d4ed8; font-size:12px; font-weight:800; padding:3px 9px; border-radius:8px; display:inline-block;">${escapeHtml(curTxt)}</span>` : `<span style="color:var(--muted)">-</span>`}</td>`;
+      }
+      // text / note
+      const txtVal = String(s[k] || "").trim();
+      const txtEnc = encodeURIComponent(txtVal);
+      return `<td data-field="${k}" class="interactive-cell" onclick="${onCellClick(`openInlineCustomTextDropdown(event, '${safeSid}', '${k}', '${encLabel}', '${txtEnc}')`)}" style="max-width:160px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${txtVal ? `<span style="font-size:12.5px; color:var(--text);">${escapeHtml(txtVal)}</span>` : `<span style="color:var(--muted)">-</span>`}</td>`;
+    }).join("");
+  } else {
+    dynamicCellsHtml = `
+      <td data-field="memo" class="interactive-cell surah-cell" onclick="${onCellClick(`openInlineSurahAyahDropdown(event, ${s.id}, 'memo', '${fromSurah}', ${fromAyah}, '${toSurah}', ${toAyah})`)}"><span>${memoText}</span></td>
+      <td data-field="memo_pages" style="text-align:center; font-weight:800; color:#475569; font-size:13.5px; white-space:nowrap;"><span>${memoPages > 0 ? memoPages + ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">وجه' + (isYearly ? ' (إجمالي)' : '') + '</span>' : '-'}</span></td>
+      <td data-field="memo_grade" class="interactive-cell" onclick="${onCellClick(`openInlineMemoMarkDropdown(event, ${s.id}, '${memoMark}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${memoMark !== "" ? memoMark + ' / 40' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+      <td data-field="rev" class="interactive-cell surah-cell" onclick="${onCellClick(`openInlineSurahAyahDropdown(event, ${s.id}, 'rev', '${revFromSurah}', ${revFromAyah}, '${revToSurah}', ${revToAyah})`)}"><span>${revText}</span></td>
+      <td data-field="sard_pages" class="interactive-cell" onclick="${onCellClick(`openInlineSardPagesDropdown(event, ${s.id}, '${sardPages}')`)}"><span style="font-weight:800; color:#475569; font-size:13.5px;">${sardPages > 0 ? sardPages + ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">وجه' + (isYearly ? ' (إجمالي)' : '') + '</span>' : '-'}</span></td>
+      <td data-field="rev_grade" class="interactive-cell" onclick="${onCellClick(`openInlineRevMarkDropdown(event, ${s.id}, '${revMark}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${revMark !== "" ? revMark + ' / 30' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+      <td data-field="absent_days" class="interactive-cell" onclick="${onCellClick(`openInlineAbsentDropdown(event, ${s.id}, '${absentDays}')`)}"><span><strong>${absentDays} أيام${isYearly ? ' <small style="font-size:10px; color:#dc2626;">(إجمالي)</small>' : ''}</strong></span></td>
+      <td data-field="attendance_mark" style="text-align:center; font-weight:800; color:#475569; font-size:13.5px; white-space:nowrap;"><span><strong style="color:#475569;">${attendanceMark} / 30${isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : ''}</strong></span></td>
+      <td data-field="activity_mark" class="interactive-cell" onclick="${onCellClick(`openInlineActivityMarkDropdown(event, ${s.id}, '${activityMark}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${activityMark !== "" ? activityMark + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+      <td data-field="fiqh" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'fiqh', '${fiqh}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${fiqh !== "" ? fiqh + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+      <td data-field="tafsir" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'tafsir', '${tafsir}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${tafsir !== "" ? tafsir + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+      <td data-field="adhkar" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'adhkar', '${adhkar}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${adhkar !== "" ? adhkar + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+      <td data-field="seerah" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'seerah', '${seerah}')`)}"><span><strong style="color:#475569; font-size:13.5px;">${seerah !== "" ? seerah + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span></td>
+    `;
+  }
+
+  const showTotal = !activeTpl || (activeTpl.showTotal !== false && maxTotal > 0);
+  const showPct = !activeTpl || (activeTpl.showPercentage !== false && maxTotal > 0);
+  const showGrade = Boolean(activeTpl && activeTpl.showGradeBadge && maxTotal > 0);
+  const verbal = (showGrade && window.AlbayanRecordsCenter) ? window.AlbayanRecordsCenter.getVerbalGrade(percentage, activeTpl) : null;
+
   return `
     <tr id="roster-student-row-${s.id}" data-student-id="${s.id}">
       <td data-field="index" onclick="handleStudentRowDoubleClick(event, ${s.id})" ondblclick="event.preventDefault(); event.stopPropagation();" style="cursor:pointer; user-select:none;">${idx + 1}</td>
       <td data-field="name" class="student-name-cell" onclick="handleStudentRowDoubleClick(event, ${s.id})" ondblclick="event.preventDefault(); event.stopPropagation();" style="cursor:pointer; user-select:none;">
         <div class="student-name-text" style="font-weight:800; font-size:14.5px; color:var(--text); cursor:pointer;">${s.name}</div>
       </td>
-      <td data-field="memo" class="interactive-cell surah-cell" onclick="${onCellClick(`openInlineSurahAyahDropdown(event, ${s.id}, 'memo', '${fromSurah}', ${fromAyah}, '${toSurah}', ${toAyah})`)}">
-        <span>${memoText}</span>
-      </td>
-      <td data-field="memo_pages" style="text-align:center; font-weight:800; color:#475569; font-size:13.5px; white-space:nowrap;">
-        <span>${memoPages > 0 ? memoPages + ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">وجه' + (isYearly ? ' (إجمالي)' : '') + '</span>' : '-'}</span>
-      </td>
-      <td data-field="memo_grade" class="interactive-cell" onclick="${onCellClick(`openInlineMemoMarkDropdown(event, ${s.id}, '${memoMark}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${memoMark !== "" ? memoMark + ' / 40' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="rev" class="interactive-cell surah-cell" onclick="${onCellClick(`openInlineSurahAyahDropdown(event, ${s.id}, 'rev', '${revFromSurah}', ${revFromAyah}, '${revToSurah}', ${revToAyah})`)}">
-        <span>${revText}</span>
-      </td>
-      <td data-field="sard_pages" class="interactive-cell" onclick="${onCellClick(`openInlineSardPagesDropdown(event, ${s.id}, '${sardPages}')`)}">
-        <span style="font-weight:800; color:#475569; font-size:13.5px;">${sardPages > 0 ? sardPages + ' <span style="font-size:11px; font-weight:normal; color:var(--muted);">وجه' + (isYearly ? ' (إجمالي)' : '') + '</span>' : '-'}</span>
-      </td>
-      <td data-field="rev_grade" class="interactive-cell" onclick="${onCellClick(`openInlineRevMarkDropdown(event, ${s.id}, '${revMark}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${revMark !== "" ? revMark + ' / 30' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="absent_days" class="interactive-cell" onclick="${onCellClick(`openInlineAbsentDropdown(event, ${s.id}, '${absentDays}')`)}">
-        <span><strong>${absentDays} أيام${isYearly ? ' <small style="font-size:10px; color:#dc2626;">(إجمالي)</small>' : ''}</strong></span>
-      </td>
-      <td data-field="attendance_mark" style="text-align:center; font-weight:800; color:#475569; font-size:13.5px; white-space:nowrap;">
-        <span><strong style="color:#475569;">${attendanceMark} / 30${isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : ''}</strong></span>
-      </td>
-      <td data-field="activity_mark" class="interactive-cell" onclick="${onCellClick(`openInlineActivityMarkDropdown(event, ${s.id}, '${activityMark}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${activityMark !== "" ? activityMark + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="fiqh" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'fiqh', '${fiqh}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${fiqh !== "" ? fiqh + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="tafsir" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'tafsir', '${tafsir}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${tafsir !== "" ? tafsir + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="adhkar" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'adhkar', '${adhkar}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${adhkar !== "" ? adhkar + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="seerah" class="interactive-cell" onclick="${onCellClick(`openInlineAccompanyingMarkDropdown(event, ${s.id}, 'seerah', '${seerah}')`)}">
-        <span><strong style="color:#475569; font-size:13.5px;">${seerah !== "" ? seerah + ' / 20' + (isYearly ? ' <small style="font-size:10px; color:#059669;">(متوسط)</small>' : '') : '-'}</strong></span>
-      </td>
-      <td data-field="total_score" style="text-align:center; font-weight:900; color:var(--primary); font-size:15px; white-space:nowrap;">
-        ${totalScore} / 200
-      </td>
-      <td data-field="percentage" style="text-align:center; white-space:nowrap;">
-        <span style="${pctBadgeStyle} font-size:13px; font-weight:800; padding:4px 10px; border-radius:8px; display:inline-block;">
-          ${percentage}%
-        </span>
-      </td>
+      ${dynamicCellsHtml}
+      ${showTotal ? `<td data-field="total_score" style="text-align:center; font-weight:900; color:var(--primary); font-size:15px; white-space:nowrap;">${totalScore} / ${maxTotal}</td>` : ""}
+      ${showPct ? `<td data-field="percentage" style="text-align:center; white-space:nowrap;"><span style="${pctBadgeStyle} font-size:13px; font-weight:800; padding:4px 10px; border-radius:8px; display:inline-block;">${percentage}%</span></td>` : ""}
+      ${showGrade && verbal ? `<td data-field="verbal_grade" style="text-align:center; white-space:nowrap;"><span style="${pctBadgeStyle} font-size:12px; font-weight:800; padding:4px 9px; border-radius:8px; display:inline-block;">${escapeHtml(verbal.label)}</span></td>` : ""}
       <td data-field="actions">
         <div style="display:flex; gap:6px; justify-content:center;">
           <button type="button" class="btn-circle-edit" style="width:32px; height:32px;" onclick="openTransferModal(${s.id}, '${escapeHtml(s.name)}')" title="نقل الطالب لحلقة أخرى">
@@ -1290,7 +1413,6 @@ function patchRosterRow(s, force = false) {
       safeCreateIcons();
     }
   }
-  updateRosterSummaryBar(cachedStudents, isYearly);
 }
 window.patchRosterRow = patchRosterRow;
 
@@ -1307,7 +1429,6 @@ function deleteRosterRow(studentId) {
       const idxCell = r.querySelector('td[data-field="index"]');
       if (idxCell) idxCell.textContent = (i + 1);
     });
-    updateRosterSummaryBar(cachedStudents);
   }, 250);
 }
 window.deleteRosterRow = deleteRosterRow;
@@ -1315,6 +1436,11 @@ window.deleteRosterRow = deleteRosterRow;
 function renderStudentsRows(list) {
   const tbody = document.getElementById("studentsTableBody");
   if (!tbody) return;
+
+  const templateChanged = renderRosterTableHeader();
+  if (templateChanged) {
+    tbody.innerHTML = "";
+  }
 
   const p = getPeriodFilterPayload();
   const isYearly = (p.month === "سجل نهاية السنة" || p.month === "نهاية السنة" || p.month === "المحصلة السنوية");
@@ -1357,14 +1483,12 @@ function renderStudentsRows(list) {
       const idxCell = r.querySelector('td[data-field="index"]');
       if (idxCell) idxCell.textContent = (i + 1);
     });
-    updateRosterSummaryBar(list, isYearly);
     return;
   }
 
   // Initial full render
   tbody.innerHTML = list.map((s, idx) => generateRosterRowHTML(s, idx, isYearly)).join("");
   safeCreateIcons();
-  updateRosterSummaryBar(list, isYearly);
 }
 
 function escapeHtml(str) {
@@ -2989,19 +3113,59 @@ function exportToExcel() {
   const currentCircle = circlesList.find(c => c.id === activeCircleId);
   const p = getPeriodFilterPayload();
   const circleName = currentCircle ? currentCircle.name : "الحلقة";
-  
+  const activeTpl = getActiveRosterTemplate();
+  const enabledCols = (activeTpl && window.AlbayanRecordsCenter)
+    ? window.AlbayanRecordsCenter.getEnabledColumns(activeTpl)
+    : null;
+
   let csv = "\uFEFF"; // UTF-8 BOM
   csv += `سجل درجات: ${circleName} - ${p.month} ${p.year}\n`;
-  csv += "#,اسم الطالب,مقدار الحفظ,أوجه الحفظ,علامة الحفظ,مقدار المراجعة,أوجه السرد,علامة المراجعة,أيام الغياب,علامة الحضور,النشاط,الفقه,التفسير,الأذكار,السيرة,المجموع,النسبة\n";
 
-  cachedStudents.forEach((s, idx) => {
-    const memo = s.from_surah ? `من ${s.from_surah} إلى ${s.to_surah || ''}` : "-";
-    const rev = s.rev_from_surah ? `من ${s.rev_from_surah} إلى ${s.rev_to_surah || ''}` : "-";
-    const total = ((parseFloat(s.memo_grade) || 0) + (parseFloat(s.rev_grade) || 0) + Math.max(0, 30 - ((s.absent_days || 0) * 0.5)) + (parseFloat(s.activity_mark) || 0) + (parseFloat(s.fiqh) || 0) + (parseFloat(s.tafsir) || 0) + (parseFloat(s.adhkar) || 0) + (parseFloat(s.seerah) || 0)).toFixed(1);
-    const pct = ((total / 200) * 100).toFixed(1);
+  if (enabledCols) {
+    const maxTotal = window.AlbayanRecordsCenter.getTemplateMaxTotal(activeTpl);
+    const headers = ["#", "اسم الطالب", ...enabledCols.map(c => c.label)];
+    if (activeTpl.showTotal !== false && maxTotal > 0) headers.push(`المجموع (${maxTotal})`);
+    if (activeTpl.showPercentage !== false && maxTotal > 0) headers.push("النسبة");
+    if (activeTpl.showGradeBadge && maxTotal > 0) headers.push("التقدير");
+    csv += headers.map(h => `"${String(h).replace(/"/g, '""')}"`).join(",") + "\n";
 
-    csv += `"${idx + 1}","${s.name}","${memo}","${s.memo_pages || 0}","${s.memo_grade || 0}","${rev}","${s.sard_pages || 0}","${s.rev_grade || 0}","${s.absent_days || 0}","${Math.max(0, 30 - ((s.absent_days || 0) * 0.5))}","${s.activity_mark || 0}","${s.fiqh || 0}","${s.tafsir || 0}","${s.adhkar || 0}","${s.seerah || 0}","${total}","${pct}%"\n`;
-  });
+    cachedStudents.forEach((s, idx) => {
+      const m = computeStudentRowMetrics(s, activeTpl);
+      const rowVals = [idx + 1, s.name];
+      enabledCols.forEach(c => {
+        if (c.key === "memo" || (c.type === "surah_range" && c.key !== "rev")) {
+          rowVals.push(s.from_surah ? `من ${s.from_surah} إلى ${s.to_surah || ''}` : "-");
+        } else if (c.key === "rev") {
+          rowVals.push(s.rev_from_surah ? `من ${s.rev_from_surah} إلى ${s.rev_to_surah || ''}` : "-");
+        } else if (c.type === "auto_pages" || c.key === "memo_pages") {
+          rowVals.push(m.memoPages || 0);
+        } else if (c.type === "auto_attendance" || c.key === "attendance_mark") {
+          rowVals.push(m.attendanceMark);
+        } else if (c.type === "absent_days" || c.key === "absent_days") {
+          rowVals.push(m.absentDays);
+        } else {
+          rowVals.push(s[c.key] !== undefined && s[c.key] !== null && s[c.key] !== "" ? s[c.key] : "-");
+        }
+      });
+      if (activeTpl.showTotal !== false && maxTotal > 0) rowVals.push(m.totalScore);
+      if (activeTpl.showPercentage !== false && maxTotal > 0) rowVals.push(`${m.percentage}%`);
+      if (activeTpl.showGradeBadge && maxTotal > 0) {
+        rowVals.push(window.AlbayanRecordsCenter.getVerbalGrade(m.percentage, activeTpl).label);
+      }
+      csv += rowVals.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",") + "\n";
+    });
+  } else {
+    csv += "#,اسم الطالب,مقدار الحفظ,أوجه الحفظ,علامة الحفظ,مقدار المراجعة,أوجه السرد,علامة المراجعة,أيام الغياب,علامة الحضور,النشاط,الفقه,التفسير,الأذكار,السيرة,المجموع,النسبة\n";
+
+    cachedStudents.forEach((s, idx) => {
+      const memo = s.from_surah ? `من ${s.from_surah} إلى ${s.to_surah || ''}` : "-";
+      const rev = s.rev_from_surah ? `من ${s.rev_from_surah} إلى ${s.rev_to_surah || ''}` : "-";
+      const total = ((parseFloat(s.memo_grade) || 0) + (parseFloat(s.rev_grade) || 0) + Math.max(0, 30 - ((s.absent_days || 0) * 0.5)) + (parseFloat(s.activity_mark) || 0) + (parseFloat(s.fiqh) || 0) + (parseFloat(s.tafsir) || 0) + (parseFloat(s.adhkar) || 0) + (parseFloat(s.seerah) || 0)).toFixed(1);
+      const pct = ((total / 200) * 100).toFixed(1);
+
+      csv += `"${idx + 1}","${s.name}","${memo}","${s.memo_pages || 0}","${s.memo_grade || 0}","${rev}","${s.sard_pages || 0}","${s.rev_grade || 0}","${s.absent_days || 0}","${Math.max(0, 30 - ((s.absent_days || 0) * 0.5))}","${s.activity_mark || 0}","${s.fiqh || 0}","${s.tafsir || 0}","${s.adhkar || 0}","${s.seerah || 0}","${total}","${pct}%"\n`;
+    });
+  }
 
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
   const link = document.createElement("a");
@@ -3164,3 +3328,173 @@ window.addEventListener("albayan:permissions-updated", (e) => {
     }
   }
 });
+
+/* ============================================================================
+   RECORDS CENTER CUSTOM COLUMN INLINE POPOVERS (مركز السجلات)
+   ============================================================================ */
+function openInlineCustomMarkDropdown(event, studentId, fieldKey, encodedLabel, maxMark, currentVal) {
+  event.stopPropagation();
+  let label = fieldKey;
+  try { label = decodeURIComponent(encodedLabel || fieldKey); } catch (e) {}
+  const parsed = parseLocalizedNumber(currentVal);
+  const val = (!isNaN(parsed) && parsed > 0) ? parsed : "";
+  const safeMax = Number(maxMark) > 0 ? Number(maxMark) : 20;
+  const safeSid = String(studentId).replace(/'/g, "");
+  const content = `
+    <div class="popover-form" onclick="event.stopPropagation()">
+      ${renderPopoverHeaderHTML(`${escapeHtml(label)} (من ${safeMax})`)}
+      <div style="display:flex; gap:10px; align-items:center; justify-content:center; margin:10px 0;">
+        <input type="text" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*" dir="ltr" lang="en" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" id="popCustomMarkInput" placeholder="0" value="${val}" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineCustomMark('${safeSid}','${fieldKey}',${safeMax});}" style="font-weight:900; font-size:24px; text-align:center; width:110px; padding:8px; border-radius:12px; border:2px solid var(--primary, #2563eb); background:var(--bg, #f8fafc); color:var(--text, #0f172a); outline:none; box-shadow:none;">
+        <span style="font-size:16px; font-weight:800; color:var(--muted, #64748b);">/ ${safeMax}</span>
+      </div>
+      <div style="margin-top:10px;">
+        <button type="button" class="btn-primary" style="width:100%; justify-content:center; padding:8px 12px; min-height:38px; height:38px; font-size:14px; border-radius:10px; font-weight:800; display:inline-flex; align-items:center; gap:6px; box-shadow:none;" onclick="saveInlineCustomMark('${safeSid}', '${fieldKey}', ${safeMax})">
+          تأكيد <i data-lucide="check" style="width:15px; height:15px;"></i>
+        </button>
+      </div>
+    </div>
+  `;
+  showPopoverAtElement(event.currentTarget, content);
+}
+window.openInlineCustomMarkDropdown = openInlineCustomMarkDropdown;
+
+async function saveInlineCustomMark(studentId, fieldKey, maxMark) {
+  const raw = (document.getElementById("popCustomMarkInput")?.value || "").trim();
+  hidePopover();
+  if (raw === "") {
+    await updateStudentRecord(studentId, { [fieldKey]: "" });
+    return;
+  }
+  const mark = parseLocalizedNumber(raw);
+  if (isNaN(mark) || mark < 0 || mark > maxMark) {
+    showNotice(`العلامة غير صحيحة، يجب أن تكون بين 0 و ${maxMark}.`, false);
+    return;
+  }
+  await updateStudentRecord(studentId, { [fieldKey]: mark === 0 ? "" : mark });
+}
+window.saveInlineCustomMark = saveInlineCustomMark;
+
+function openInlineCustomNumberDropdown(event, studentId, fieldKey, encodedLabel, encodedUnit, currentVal) {
+  event.stopPropagation();
+  let label = fieldKey;
+  let unit = "";
+  try { label = decodeURIComponent(encodedLabel || fieldKey); } catch (e) {}
+  try { unit = decodeURIComponent(encodedUnit || ""); } catch (e) {}
+  const parsed = parseLocalizedNumber(currentVal);
+  const val = (!isNaN(parsed) && parsed > 0) ? parsed : "";
+  const safeSid = String(studentId).replace(/'/g, "");
+  const content = `
+    <div class="popover-form" onclick="event.stopPropagation()">
+      ${renderPopoverHeaderHTML(escapeHtml(label))}
+      <div style="display:flex; gap:10px; align-items:center; justify-content:center; margin:10px 0;">
+        <input type="text" inputmode="decimal" pattern="[0-9]*[.,]?[0-9]*" dir="ltr" lang="en" autocomplete="off" enterkeyhint="done" id="popCustomNumInput" placeholder="0" value="${val}" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineCustomNumber('${safeSid}','${fieldKey}');}" style="font-weight:900; font-size:24px; text-align:center; width:110px; padding:8px; border-radius:12px; border:2px solid var(--primary, #2563eb); background:var(--bg, #f8fafc); color:var(--text, #0f172a); outline:none; box-shadow:none;">
+        ${unit ? `<span style="font-size:15px; font-weight:800; color:var(--muted, #64748b);">${escapeHtml(unit)}</span>` : ""}
+      </div>
+      <div style="margin-top:10px;">
+        <button type="button" class="btn-primary" style="width:100%; justify-content:center; padding:8px 12px; min-height:38px; height:38px; font-size:14px; border-radius:10px; font-weight:800; display:inline-flex; align-items:center; gap:6px; box-shadow:none;" onclick="saveInlineCustomNumber('${safeSid}', '${fieldKey}')">
+          تأكيد <i data-lucide="check" style="width:15px; height:15px;"></i>
+        </button>
+      </div>
+    </div>
+  `;
+  showPopoverAtElement(event.currentTarget, content);
+}
+window.openInlineCustomNumberDropdown = openInlineCustomNumberDropdown;
+
+async function saveInlineCustomNumber(studentId, fieldKey) {
+  const raw = (document.getElementById("popCustomNumInput")?.value || "").trim();
+  hidePopover();
+  if (raw === "") {
+    await updateStudentRecord(studentId, { [fieldKey]: 0 });
+    return;
+  }
+  const num = parseLocalizedNumber(raw);
+  if (isNaN(num) || num < 0) {
+    showNotice("الرجاء إدخال قيمة رقمية موجبة صحيحة.", false);
+    return;
+  }
+  await updateStudentRecord(studentId, { [fieldKey]: num });
+}
+window.saveInlineCustomNumber = saveInlineCustomNumber;
+
+function openInlineCustomSelectDropdown(event, studentId, fieldKey, encodedLabel, encodedOpts, encodedCurrent) {
+  event.stopPropagation();
+  let label = fieldKey;
+  let opts = [];
+  let current = "";
+  try { label = decodeURIComponent(encodedLabel || fieldKey); } catch (e) {}
+  try { opts = JSON.parse(decodeURIComponent(encodedOpts || "%5B%5D")); } catch (e) {}
+  try { current = decodeURIComponent(encodedCurrent || ""); } catch (e) {}
+  const safeSid = String(studentId).replace(/'/g, "");
+  const btns = opts.map(o => {
+    const isSel = o === current;
+    const enc = encodeURIComponent(o);
+    return `<button type="button" class="btn-secondary" style="width:100%; justify-content:center; padding:8px 12px; border-radius:10px; font-weight:800; ${isSel ? 'background:var(--primary,#2563eb); color:#fff; border-color:var(--primary,#2563eb);' : ''}" onclick="saveInlineCustomSelect('${safeSid}', '${fieldKey}', '${enc}')">${escapeHtml(o)}</button>`;
+  }).join("");
+  const content = `
+    <div class="popover-form" onclick="event.stopPropagation()">
+      ${renderPopoverHeaderHTML(escapeHtml(label))}
+      <div style="display:flex; flex-direction:column; gap:6px; margin-top:8px;">
+        ${btns}
+        ${current ? `<button type="button" class="btn-secondary" style="width:100%; justify-content:center; padding:6px 10px; border-radius:10px; font-size:12px; color:#dc2626;" onclick="saveInlineCustomSelect('${safeSid}', '${fieldKey}', '')">مسح الاختيار</button>` : ""}
+      </div>
+    </div>
+  `;
+  showPopoverAtElement(event.currentTarget, content);
+}
+window.openInlineCustomSelectDropdown = openInlineCustomSelectDropdown;
+
+async function saveInlineCustomSelect(studentId, fieldKey, encodedVal) {
+  hidePopover();
+  let val = "";
+  try { val = decodeURIComponent(encodedVal || ""); } catch (e) {}
+  await updateStudentRecord(studentId, { [fieldKey]: val });
+}
+window.saveInlineCustomSelect = saveInlineCustomSelect;
+
+function openInlineCustomTextDropdown(event, studentId, fieldKey, encodedLabel, encodedCurrent) {
+  event.stopPropagation();
+  let label = fieldKey;
+  let current = "";
+  try { label = decodeURIComponent(encodedLabel || fieldKey); } catch (e) {}
+  try { current = decodeURIComponent(encodedCurrent || ""); } catch (e) {}
+  const safeSid = String(studentId).replace(/'/g, "");
+  const content = `
+    <div class="popover-form" onclick="event.stopPropagation()">
+      ${renderPopoverHeaderHTML(escapeHtml(label))}
+      <div style="margin:10px 0;">
+        <input type="text" id="popCustomTextInput" value="${escapeHtml(current)}" placeholder="اكتب هنا..." autocomplete="off" enterkeyhint="done" onkeydown="if(event.key==='Enter'){event.preventDefault();saveInlineCustomText('${safeSid}','${fieldKey}');}" style="width:100%; box-sizing:border-box; padding:10px 12px; border-radius:10px; border:2px solid var(--primary, #2563eb); background:var(--bg, #f8fafc); color:var(--text, #0f172a); font-size:14px; font-weight:700; outline:none;">
+      </div>
+      <button type="button" class="btn-primary" style="width:100%; justify-content:center; padding:8px 12px; min-height:38px; height:38px; font-size:14px; border-radius:10px; font-weight:800; display:inline-flex; align-items:center; gap:6px; box-shadow:none;" onclick="saveInlineCustomText('${safeSid}', '${fieldKey}')">
+        تأكيد <i data-lucide="check" style="width:15px; height:15px;"></i>
+      </button>
+    </div>
+  `;
+  showPopoverAtElement(event.currentTarget, content);
+}
+window.openInlineCustomTextDropdown = openInlineCustomTextDropdown;
+
+async function saveInlineCustomText(studentId, fieldKey) {
+  const val = (document.getElementById("popCustomTextInput")?.value || "").trim();
+  hidePopover();
+  await updateStudentRecord(studentId, { [fieldKey]: val });
+}
+window.saveInlineCustomText = saveInlineCustomText;
+
+window.addEventListener("albayan:records-center-updated", () => {
+  if (typeof renderStudentsRows === "function" && Array.isArray(cachedStudents)) {
+    renderStudentsRows(cachedStudents);
+  } else if (typeof renderRosterTableHeader === "function") {
+    renderRosterTableHeader();
+  }
+});
+
+if (window.AlbayanRecordsCenter && typeof window.AlbayanRecordsCenter.syncFromCloud === "function") {
+  window.AlbayanRecordsCenter.syncFromCloud().then(() => {
+    if (typeof renderStudentsRows === "function" && Array.isArray(cachedStudents) && cachedStudents.length > 0) {
+      renderStudentsRows(cachedStudents);
+    } else if (typeof renderRosterTableHeader === "function") {
+      renderRosterTableHeader();
+    }
+  }).catch(() => {});
+}

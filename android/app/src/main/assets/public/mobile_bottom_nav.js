@@ -34,6 +34,7 @@
     if (path.includes('analytics')) return 'analytics';
     if (path.includes('student-cv') || path.includes('student_cv')) return 'student-cv';
     if (path.includes('more')) return 'more';
+    if (path.includes('records_center')) return 'records_center';
     if (path.includes('certificates')) return 'certificates';
     if (path.includes('users')) return 'users';
     if (path.includes('albayan_ai')) return 'albayan_ai';
@@ -48,7 +49,7 @@
     const current = getCurrentRoute();
 
     // Do NOT render bottom nav on sub-pages belonging to "More"
-    if (current === 'certificates' || current === 'users' || current === 'settings' || current === 'albayan_ai') {
+    if (current === 'certificates' || current === 'records_center' || current === 'users' || current === 'settings' || current === 'albayan_ai') {
       return;
     }
 
@@ -330,24 +331,19 @@
       certLinks.forEach(el => {
         el.style.display = canAccessCertificates ? '' : 'none';
       });
-      const moreFeaturedGrid = document.querySelector('.more-featured-grid');
-      if (moreFeaturedGrid) {
-        const certCard = document.getElementById('linkCertificates');
-        const usersCard = document.getElementById('linkUsers');
-        const visibleCount = (certCard && canAccessCertificates ? 1 : 0) + (usersCard && canAccessUsers ? 1 : 0);
-        moreFeaturedGrid.style.display = visibleCount > 0 ? '' : 'none';
-        moreFeaturedGrid.style.gridTemplateColumns = visibleCount === 1 ? '1fr' : '';
-      }
-
-      // Circles link
-      const navCircles = document.getElementById('mobileNavCircles');
-      if (navCircles) navCircles.style.display = canAccessCircles ? '' : 'none';
-
       // Users link
       const desktopUsersLink = document.getElementById('usersMenuLink');
       if (desktopUsersLink) desktopUsersLink.style.display = canAccessUsers ? '' : 'none';
       const moreUsers = document.getElementById('moreUsersLink') || document.getElementById('linkUsers');
       if (moreUsers) moreUsers.style.display = canAccessUsers ? '' : 'none';
+
+      // Recalculate featured grid layout based on all actually visible cards
+      const moreFeaturedGrid = document.querySelector('.more-featured-grid');
+      if (moreFeaturedGrid) {
+        const visibleCount = Array.from(moreFeaturedGrid.children).filter(el => el.style.display !== 'none').length;
+        moreFeaturedGrid.style.display = visibleCount > 0 ? '' : 'none';
+        moreFeaturedGrid.style.gridTemplateColumns = visibleCount === 1 ? '1fr' : '';
+      }
 
       // Student CV link
       const desktopCvLink = document.getElementById('studentCvMenuLink');
