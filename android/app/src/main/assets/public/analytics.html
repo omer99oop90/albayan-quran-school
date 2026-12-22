@@ -576,53 +576,126 @@
               <span id="selectedExamStatusBadge" class="status-badge exam-meta-pill"><i data-lucide="clipboard-list" style="width:14px; height:14px;"></i> عام</span>
             </div>
           </div>
-          <div class="student-filter-grid" style="grid-template-columns: 1fr auto; align-items:center;">
+          <div class="student-filter-grid" style="grid-template-columns: 1fr; align-items:center;">
             <div class="filter-item" style="margin:0;">
               <label><i data-lucide="layers" style="width:14px; height:14px;"></i> تحديد الاختبار من النظام</label>
               <select id="filterAnalyticsExamSelect" onchange="onAnalyticsExamChange(this.value)">
-                <option value="all">جميع الاختبارات (تقرير تراكمي شامل)</option>
+                <option value="all">جميع الاختبارات</option>
               </select>
-            </div>
-            <div class="filter-item" style="margin:0; align-self:flex-end;">
-              <button type="button" class="btn-primary" onclick="loadAnalyticsData()" style="padding:12px 20px; font-size:13.5px; height:46px; display:inline-flex; align-items:center; gap:6px;">
-                <i data-lucide="refresh-cw" style="width:16px; height:16px;"></i> تحديث
-              </button>
             </div>
           </div>
         </section>
 
         <div class="exams-dashboard-row">
-          <div class="exams-kpi-subgrid">
-            <div class="exam-kpi-card">
-              <span class="kpi-icon" style="color: #2563eb; background: #eff6ff;"><i data-lucide="users" style="width:22px; height:22px;"></i></span>
-              <div class="kpi-info">
-                <small>إجمالي الطلاب الممتحنين</small>
-                <strong id="kpiTotalStudents">0</strong>
-                <span id="kpiExamQuestionsCount" class="sub-stat">0 أسئلة بالاختبار</span>
+          <div class="exams-kpi-subgrid exams-kpi-v2-grid">
+            <!-- Card 1: Total Students -->
+            <div class="exam-kpi-card exam-kpi-v2 kpi-v2-blue">
+              <div class="kpi-v2-head">
+                <span class="kpi-v2-icon blue"><i data-lucide="users" style="width:20px; height:20px;"></i></span>
+                <span class="kpi-v2-title">إجمالي الطلاب الممتحنين</span>
+              </div>
+              <div class="kpi-v2-main-num" id="kpiTotalStudents">0</div>
+              <div class="kpi-v2-pill neutral">
+                <span class="kpi-v2-dot teal"></span>
+                <span id="kpiExamQuestionsCount">مسجلين بالنظام</span>
+              </div>
+              <div class="kpi-v2-footer-avatars">
+                <div class="kpi-v2-avatar-stack" aria-hidden="true">
+                  <span class="kpi-av av-1"><i data-lucide="user" style="width:13px;height:13px;"></i></span>
+                  <span class="kpi-av av-2"><i data-lucide="user" style="width:13px;height:13px;"></i></span>
+                  <span class="kpi-av av-3"><i data-lucide="user" style="width:13px;height:13px;"></i></span>
+                  <span class="kpi-av av-4"><i data-lucide="user" style="width:13px;height:13px;"></i></span>
+                  <span class="kpi-av av-5"><i data-lucide="user" style="width:13px;height:13px;"></i></span>
+                </div>
+                <span class="kpi-v2-dashed-line"></span>
+                <span class="kpi-v2-footer-count" id="kpiTotalStudentsFooter">0 طالب</span>
               </div>
             </div>
-            <div class="exam-kpi-card">
-              <span class="kpi-icon" style="color: #0d9488; background: #f0fdf4;"><i data-lucide="trending-up" style="width:22px; height:22px;"></i></span>
-              <div class="kpi-info">
-                <small>متوسط درجات الاختبار</small>
-                <strong id="kpiAvgScore">0 / 0</strong>
-                <span id="kpiScoreRange" class="sub-stat">أعلى: 0 | أدنى: 0</span>
+
+            <!-- Card 2: Average Score -->
+            <div class="exam-kpi-card exam-kpi-v2 kpi-v2-teal">
+              <div class="kpi-v2-head">
+                <span class="kpi-v2-icon teal"><i data-lucide="trending-up" style="width:20px; height:20px;"></i></span>
+                <span class="kpi-v2-title">متوسط درجات الاختبار</span>
+              </div>
+              <div class="kpi-v2-main-num" id="kpiAvgScore">0%</div>
+              <div class="kpi-v2-range-row" id="kpiScoreRange">
+                <span class="kpi-v2-chip up">▲ أعلى: <strong id="kpiMaxScoreVal">0</strong></span>
+                <span class="kpi-v2-sep"></span>
+                <span class="kpi-v2-chip down">▼ أدنى: <strong id="kpiMinScoreVal">0</strong></span>
+              </div>
+              <div class="kpi-v2-sparkline-wrap" id="kpiAvgSparklineWrap">
+                <svg class="kpi-v2-sparkline" viewBox="0 0 220 52" preserveAspectRatio="none" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="kpiSparkGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stop-color="#10b981" stop-opacity="0.32"></stop>
+                      <stop offset="100%" stop-color="#10b981" stop-opacity="0.02"></stop>
+                    </linearGradient>
+                  </defs>
+                  <path d="M0,44 C26,42 42,30 68,31 C94,32 114,20 144,18 C174,16 196,11 220,7 L220,52 L0,52 Z" fill="url(#kpiSparkGrad)"></path>
+                  <path d="M0,44 C26,42 42,30 68,31 C94,32 114,20 144,18 C174,16 196,11 220,7" fill="none" stroke="#10b981" stroke-width="2.4" stroke-linecap="round"></path>
+                  <circle cx="68" cy="31" r="2.8" fill="#10b981"></circle>
+                  <circle cx="144" cy="18" r="2.8" fill="#10b981"></circle>
+                  <circle cx="220" cy="7" r="3" fill="#059669"></circle>
+                </svg>
               </div>
             </div>
-            <div class="exam-kpi-card pass-card">
-              <span class="kpi-icon" style="color: #16a34a; background: #dcfce7;"><i data-lucide="check-circle" style="width:22px; height:22px;"></i></span>
-              <div class="kpi-info">
-                <small style="color: #15803d;">نسبة النجاح (Pass Rate)</small>
-                <strong id="kpiPassRate" style="color: #15803d;">0%</strong>
-                <span id="kpiPassCount" class="sub-stat" style="color: #15803d;">0 طلاب ناجحين</span>
+
+            <!-- Card 3: Pass Rate -->
+            <div class="exam-kpi-card exam-kpi-v2 pass-card kpi-v2-pass">
+              <div class="kpi-v2-head">
+                <span class="kpi-v2-icon green"><i data-lucide="check-circle" style="width:20px; height:20px;"></i></span>
+                <span class="kpi-v2-title green">نسبة النجاح (Pass Rate)</span>
+              </div>
+              <div class="kpi-v2-rate-body">
+                <div class="kpi-v2-rate-info">
+                  <div class="kpi-v2-main-num green" id="kpiPassRate">0%</div>
+                  <div class="kpi-v2-pill green">
+                    <span>✓</span>
+                    <span id="kpiPassCount">0 طلاب ناجحين</span>
+                  </div>
+                </div>
+                <div class="kpi-v2-donut-wrap">
+                  <svg class="kpi-v2-donut" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle class="donut-track" cx="32" cy="32" r="24"></circle>
+                    <circle id="kpiPassDonut" class="donut-fill green" cx="32" cy="32" r="24" stroke-dasharray="150.8" stroke-dashoffset="150.8"></circle>
+                  </svg>
+                </div>
+              </div>
+              <div class="kpi-v2-progress-row">
+                <span class="kpi-v2-progress-label">من إجمالي الطلاب</span>
+                <div class="kpi-v2-progress-track">
+                  <div id="kpiPassBarFill" class="kpi-v2-progress-fill green" style="width:0%;"></div>
+                </div>
               </div>
             </div>
-            <div class="exam-kpi-card fail-card">
-              <span class="kpi-icon" style="color: #dc2626; background: #fee2e2;"><i data-lucide="x-circle" style="width:22px; height:22px;"></i></span>
-              <div class="kpi-info">
-                <small style="color: #b91c1c;">نسبة الرسوب (Fail Rate)</small>
-                <strong id="kpiFailRate" style="color: #b91c1c;">0%</strong>
-                <span id="kpiFailCount" class="sub-stat" style="color: #b91c1c;">0 طلاب راسبين</span>
+
+            <!-- Card 4: Fail Rate -->
+            <div class="exam-kpi-card exam-kpi-v2 fail-card kpi-v2-fail">
+              <div class="kpi-v2-head">
+                <span class="kpi-v2-icon red"><i data-lucide="x-circle" style="width:20px; height:20px;"></i></span>
+                <span class="kpi-v2-title red">نسبة الرسوب (Fail Rate)</span>
+              </div>
+              <div class="kpi-v2-rate-body">
+                <div class="kpi-v2-rate-info">
+                  <div class="kpi-v2-main-num red" id="kpiFailRate">0%</div>
+                  <div class="kpi-v2-pill red">
+                    <span>✕</span>
+                    <span id="kpiFailCount">0 طلاب راسبين</span>
+                  </div>
+                </div>
+                <div class="kpi-v2-donut-wrap">
+                  <svg class="kpi-v2-donut" viewBox="0 0 64 64" aria-hidden="true">
+                    <circle class="donut-track" cx="32" cy="32" r="24"></circle>
+                    <circle id="kpiFailDonut" class="donut-fill red" cx="32" cy="32" r="24" stroke-dasharray="150.8" stroke-dashoffset="150.8"></circle>
+                  </svg>
+                </div>
+              </div>
+              <div class="kpi-v2-progress-row">
+                <span class="kpi-v2-progress-label">من إجمالي الطلاب</span>
+                <div class="kpi-v2-progress-track">
+                  <div id="kpiFailBarFill" class="kpi-v2-progress-fill red" style="width:0%;"></div>
+                </div>
               </div>
             </div>
           </div>
@@ -686,7 +759,6 @@
               <option value="passed">الناجحين فقط</option>
               <option value="failed">الراسبين فقط</option>
             </select>
-            <button type="button" class="btn-secondary-outline" onclick="exportAnalyticsCsv('exams')"><i data-lucide="download" style="width:14px; height:14px;"></i> تصدير CSV</button>
           </div>
 
           <div class="table-scroll-container">

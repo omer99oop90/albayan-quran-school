@@ -1,31 +1,81 @@
 /* ============================================================================
-   ALBAYAN RECORDS CENTER STUDIO CONTROLLER (مركز السجلات)
-   Gallery, Live Studio Designer, Column Builder, and Circle Binding Manager
+   ALBAYAN RECORDS CENTER — EXCEL SPREADSHEET STUDIO CONTROLLER
+   Gallery • Interactive Excel Sheet Designer • Circle Binding Manager
    ============================================================================ */
 (function () {
   "use strict";
 
   const SWATCH_COLORS = [
-    "#2563eb", "#059669", "#7c3aed", "#0891b2", "#d97706", "#e11d48", "#0f172a"
+    "#15803d", "#2563eb", "#7c3aed", "#0891b2", "#d97706", "#e11d48", "#0f172a"
   ];
 
-  const TYPE_LABELS = {
-    surah_range: "نطاق سور",
-    auto_pages: "أوجه تلقائية",
-    number: "عداد / كمية",
-    absent_days: "أيام الغياب",
-    auto_attendance: "حضور تلقائي",
-    mark: "درجة رقمية",
-    text: "نص / ملاحظة",
-    select: "قائمة اختيار"
-  };
+  const COLUMN_TYPES = [
+    { value: "mark", label: "درجة رقمية" },
+    { value: "number", label: "عداد / كمية" },
+    { value: "select", label: "قائمة اختيار" },
+    { value: "text", label: "نص / ملاحظة" },
+    { value: "surah_range", label: "نطاق سور" },
+    { value: "auto_pages", label: "أوجه تلقائية" },
+    { value: "absent_days", label: "أيام الغياب" },
+    { value: "auto_attendance", label: "حضور تلقائي" }
+  ];
 
   let rcState = null;
   let allCircles = [];
   let draftTemplate = null;
+  let selectedColIdx = 0;
   let selectedBindingTemplateId = "tpl_standard_quran";
   let checkedCircleIds = new Set();
   let toastTimer = null;
+
+  // Interactive Excel sandbox rows so admin can test formulas live like Excel!
+  let sampleRows = [
+    {
+      name: "عبدالله محمد السالم",
+      memo: "من النبأ إلى النازعات",
+      memo_pages: 4,
+      memo_grade: 38,
+      rev: "جزء عم",
+      sard_pages: 10,
+      rev_grade: 28,
+      absent_days: 0,
+      activity_mark: 19,
+      fiqh: 19,
+      tafsir: 18,
+      adhkar: 20,
+      seerah: 19
+    },
+    {
+      name: "أنس خالد العمري",
+      memo: "من الملك إلى القلم",
+      memo_pages: 3,
+      memo_grade: 33,
+      rev: "تبارك",
+      sard_pages: 6,
+      rev_grade: 24,
+      absent_days: 2,
+      activity_mark: 17,
+      fiqh: 16,
+      tafsir: 17,
+      adhkar: 18,
+      seerah: 16
+    },
+    {
+      name: "عمر سعيد الحربي",
+      memo: "من الحاقة إلى المعارج",
+      memo_pages: 2.5,
+      memo_grade: 29,
+      rev: "المعارج",
+      sard_pages: 4,
+      rev_grade: 21,
+      absent_days: 4,
+      activity_mark: 15,
+      fiqh: 14,
+      tafsir: 15,
+      adhkar: 16,
+      seerah: 14
+    }
+  ];
 
   function esc(val) {
     return String(val == null ? "" : val)
@@ -34,6 +84,16 @@
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;")
       .replace(/'/g, "&#39;");
+  }
+
+  function excelColLetter(idx) {
+    let n = idx;
+    let out = "";
+    while (n >= 0) {
+      out = String.fromCharCode(65 + (n % 26)) + out;
+      n = Math.floor(n / 26) - 1;
+    }
+    return out;
   }
 
   function refreshIcons() {
@@ -52,7 +112,7 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el.classList.remove("show");
-    }, 3000);
+    }, 2800);
   }
 
   function clone(obj) {
@@ -85,8 +145,7 @@
       } catch (e) {}
     }
 
-    // Fallback direct Firebase RTDB fetch
-    if (circles.length === 0 && navigator.onLine !== false) {
+    if (circles.length === 0 && typeof navigator !== "undefined" && navigator.onLine !== false) {
       try {
         const base = (window.AlbayanFirebaseConfig && typeof window.AlbayanFirebaseConfig.getDatabaseUrl === "function")
           ? window.AlbayanFirebaseConfig.getDatabaseUrl()
@@ -105,7 +164,6 @@
       } catch (e) {}
     }
 
-    // Deduplicate circles by normalized ID
     const map = new Map();
     (circles || []).forEach(c => {
       if (!c || c.deleted || c.is_deleted === 1 || c.is_deleted === true) return;
@@ -179,35 +237,34 @@
 
       return `
         <article class="rc-template-card">
-          <div class="rc-template-stripe" style="background:${esc(tpl.accentColor || '#2563eb')};"></div>
+          <div class="rc-template-stripe" style="background:${esc(tpl.accentColor || '#15803d')};"></div>
           <div class="rc-template-body">
             <div class="rc-template-head">
               <div class="rc-template-title-wrap">
-                <div class="rc-template-icon" style="background:${esc(tpl.accentColor || '#2563eb')};">
-                  <i data-lucide="${esc(tpl.icon || 'clipboard-list')}" style="width:20px; height:20px;"></i>
+                <div class="rc-template-icon" style="background:${esc(tpl.accentColor || '#15803d')};">
+                  <i data-lucide="${esc(tpl.icon || 'table-2')}" style="width:18px; height:18px;"></i>
                 </div>
-                <div>
-                  <h3 class="rc-template-title">${esc(tpl.name)}</h3>
-                </div>
+                <h3 class="rc-template-title">${esc(tpl.name)}</h3>
               </div>
-              ${isDefault ? `<span class="rc-default-badge"><i data-lucide="check-circle-2" style="width:12px;height:12px;"></i> الافتراضي</span>` : ""}
+              ${isDefault ? `<span class="rc-default-badge">الافتراضي</span>` : ""}
             </div>
 
             <p class="rc-template-desc">${esc(tpl.description || "قالب سجل مخصص لحلقات مدرسة البيان.")}</p>
 
             <div class="rc-pills-row">
-              <span class="rc-pill"><i data-lucide="columns-3" style="width:13px;height:13px;"></i> ${enabledCols.length} عمود</span>
-              <span class="rc-pill"><i data-lucide="award" style="width:13px;height:13px;"></i> ${maxTotal} درجة</span>
-              <span class="rc-pill"><i data-lucide="link-2" style="width:13px;height:13px;"></i> ${boundIds.length} حلقة مرتبطة</span>
+              <span class="rc-pill">${enabledCols.length} عمود</span>
+              <span class="rc-pill">${maxTotal} درجة</span>
+              <span class="rc-pill">${boundIds.length} حلقة</span>
             </div>
 
             <div class="rc-col-chips">${previewChips}${moreChip}</div>
           </div>
+
           <div class="rc-template-footer">
             <div class="rc-template-footer-group">
-              <button type="button" class="rc-btn rc-btn-primary rc-btn-sm" onclick="openTemplateInDesigner('${esc(tpl.id)}')">
-                <i data-lucide="sliders-horizontal" style="width:14px;height:14px;"></i>
-                <span>تخصيص</span>
+              <button type="button" class="rc-btn rc-btn-excel rc-btn-sm" onclick="openTemplateInDesigner('${esc(tpl.id)}')">
+                <i data-lucide="sheet" style="width:14px;height:14px;"></i>
+                <span>تعديل كإكسل</span>
               </button>
               <button type="button" class="rc-btn rc-btn-sm" onclick="openBindingsForTemplate('${esc(tpl.id)}')">
                 <i data-lucide="link-2" style="width:14px;height:14px;"></i>
@@ -215,10 +272,10 @@
               </button>
             </div>
             <div class="rc-template-footer-group">
-              ${!isDefault ? `<button type="button" class="rc-icon-btn" title="تعيين كافتراضي للجميع" onclick="setAsDefaultTemplate('${esc(tpl.id)}')"><i data-lucide="star" style="width:15px;height:15px;"></i></button>` : ""}
-              <button type="button" class="rc-icon-btn" title="نسخ كقالب جديد" onclick="duplicateTemplate('${esc(tpl.id)}')"><i data-lucide="copy" style="width:15px;height:15px;"></i></button>
-              <button type="button" class="rc-icon-btn" title="تصدير القالب JSON" onclick="exportTemplateJson('${esc(tpl.id)}')"><i data-lucide="download" style="width:15px;height:15px;"></i></button>
-              ${!tpl.isSystemDefault ? `<button type="button" class="rc-icon-btn rc-btn-danger" title="حذف السجل" onclick="confirmDeleteTemplate('${esc(tpl.id)}')"><i data-lucide="trash-2" style="width:15px;height:15px;"></i></button>` : ""}
+              ${!isDefault ? `<button type="button" class="rc-icon-btn" title="تعيين كافتراضي" onclick="setAsDefaultTemplate('${esc(tpl.id)}')"><i data-lucide="star" style="width:14px;height:14px;"></i></button>` : ""}
+              <button type="button" class="rc-icon-btn" title="نسخ كقالب جديد" onclick="duplicateTemplate('${esc(tpl.id)}')"><i data-lucide="copy" style="width:14px;height:14px;"></i></button>
+              <button type="button" class="rc-icon-btn" title="تصدير JSON" onclick="exportTemplateJson('${esc(tpl.id)}')"><i data-lucide="download" style="width:14px;height:14px;"></i></button>
+              ${!tpl.isSystemDefault ? `<button type="button" class="rc-icon-btn danger" title="حذف السجل" onclick="confirmDeleteTemplate('${esc(tpl.id)}')"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>` : ""}
             </div>
           </div>
         </article>
@@ -231,6 +288,7 @@
   function openTemplateInDesigner(templateId) {
     const tpl = window.AlbayanRecordsCenter.getTemplateById(templateId);
     draftTemplate = clone(tpl);
+    selectedColIdx = 0;
     switchRcTab("designer");
   }
   window.openTemplateInDesigner = openTemplateInDesigner;
@@ -260,10 +318,10 @@
     draftTemplate = {
       id: newId,
       name: "سجل مخصص جديد",
-      description: "سجل مصمم خصيصاً لحلقات مختارة في مدرسة البيان.",
+      description: "سجل مصمم بأسلوب إكسل لحلقات مختارة.",
       category: "custom",
-      accentColor: "#059669",
-      icon: "clipboard-list",
+      accentColor: "#15803d",
+      icon: "table-2",
       isSystemDefault: false,
       attendancePenalty: 0.5,
       passThreshold: 50,
@@ -280,8 +338,9 @@
         { key: "activity_mark", label: "النشاط والسلوك", type: "mark", maxMark: 20, includeInTotal: true, enabled: true }
       ]
     };
+    selectedColIdx = 2;
     switchRcTab("designer");
-    showToast("تم إنشاء مسودة سجل جديد — خصّص الأعمدة ثم اضغط حفظ.", "ok");
+    showToast("تم فتح ورقة عمل جديدة — عدّل الأعمدة مباشرة ثم اضغط حفظ.", "ok");
   }
   window.createNewBlankTemplate = createNewBlankTemplate;
 
@@ -297,7 +356,7 @@
     rcState = engine.loadStateLocal();
     draftTemplate = clone(copy);
     renderGallery();
-    showToast("تم نسخ القالب بنجاح — يمكنك تخصيصه الآن.", "ok");
+    showToast("تم نسخ القالب بنجاح.", "ok");
   }
   window.duplicateTemplate = duplicateTemplate;
 
@@ -305,7 +364,7 @@
     const res = await window.AlbayanRecordsCenter.setDefaultTemplate(templateId);
     rcState = res.state || window.AlbayanRecordsCenter.loadStateLocal();
     renderGallery();
-    showToast("تم تعيين السجل الافتراضي لجميع الحلقات غير المربوطة بسجل خاص.", "ok");
+    showToast("تم تعيين السجل الافتراضي بنجاح.", "ok");
   }
   window.setAsDefaultTemplate = setAsDefaultTemplate;
 
@@ -313,13 +372,14 @@
     const tpl = window.AlbayanRecordsCenter.getTemplateById(templateId);
     if (!tpl || tpl.isSystemDefault) return;
     const ok = (window.AlbayanDialog && typeof window.AlbayanDialog.confirm === "function")
-      ? await window.AlbayanDialog.confirm(`هل أنت متأكد من حذف السجل «${tpl.name}»؟ سيتم إعادة الحلقات المرتبطة به إلى السجل الافتراضي.`)
+      ? await window.AlbayanDialog.confirm(`هل أنت متأكد من حذف السجل «${tpl.name}»؟ ستعود الحلقات المرتبطة به إلى السجل الافتراضي.`)
       : window.confirm(`حذف السجل «${tpl.name}»؟`);
     if (!ok) return;
     await window.AlbayanRecordsCenter.deleteTemplate(templateId);
     rcState = window.AlbayanRecordsCenter.loadStateLocal();
     if (draftTemplate && draftTemplate.id === templateId) {
       draftTemplate = clone(rcState.templates[0]);
+      selectedColIdx = 0;
     }
     renderGallery();
     showToast("تم حذف السجل بنجاح.", "ok");
@@ -338,7 +398,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast("تم تصدير ملف القالب بنجاح.", "ok");
+    showToast("تم تصدير القالب بنجاح.", "ok");
   }
   window.exportTemplateJson = exportTemplateJson;
 
@@ -377,9 +437,7 @@
       rcState = window.AlbayanRecordsCenter.loadStateLocal();
       if (lastImported) draftTemplate = clone(lastImported);
       renderGallery();
-      showToast(importedCount === 1
-        ? `تم استيراد السجل «${lastImported.name}» بنجاح.`
-        : `تم استيراد ${importedCount} سجلات بنجاح.`, "ok");
+      showToast(importedCount === 1 ? `تم استيراد «${lastImported.name}» بنجاح.` : `تم استيراد ${importedCount} سجلات بنجاح.`, "ok");
     } catch (e) {
       showToast("تعذر قراءة ملف القالب. تأكد أنه ملف JSON صالح.", "err");
     }
@@ -387,12 +445,27 @@
   window.handleImportTemplateFile = handleImportTemplateFile;
 
   /* --------------------------------------------------------------------------
-     TAB 2: STUDIO DESIGNER
+     TAB 2: EXCEL SPREADSHEET STUDIO
      -------------------------------------------------------------------------- */
+  function toggleSheetSettingsDrawer() {
+    const el = document.getElementById("rcSettingsDrawer");
+    if (el) el.classList.toggle("open");
+  }
+  window.toggleSheetSettingsDrawer = toggleSheetSettingsDrawer;
+
+  function toggleStandardBlocksDrawer() {
+    const el = document.getElementById("rcBlocksDrawer");
+    if (el) el.classList.toggle("open");
+    renderQuickBlocks();
+    refreshIcons();
+  }
+  window.toggleStandardBlocksDrawer = toggleStandardBlocksDrawer;
+
   function selectTemplateForDesign(templateId) {
     const tpl = window.AlbayanRecordsCenter.getTemplateById(templateId);
     if (tpl) {
       draftTemplate = clone(tpl);
+      selectedColIdx = 0;
       renderDesigner();
     }
   }
@@ -404,19 +477,23 @@
     if (!draftTemplate) {
       draftTemplate = clone(rcState.templates[0]);
     }
+    if (!Array.isArray(draftTemplate.columns) || draftTemplate.columns.length === 0) {
+      draftTemplate.columns = clone(engine.BUILTIN_PRESETS[0].columns);
+    }
+    if (selectedColIdx < 0 || selectedColIdx >= draftTemplate.columns.length) {
+      selectedColIdx = 0;
+    }
 
-    // Template selector
     const sel = document.getElementById("rcDesignerTemplateSelect");
     if (sel) {
       let opts = rcState.templates.map(t => `<option value="${esc(t.id)}">${esc(t.name)}</option>`).join("");
       if (!rcState.templates.some(t => t.id === draftTemplate.id)) {
-        opts = `<option value="${esc(draftTemplate.id)}">✨ ${esc(draftTemplate.name)} (مسودة جديدة)</option>` + opts;
+        opts = `<option value="${esc(draftTemplate.id)}">✨ ${esc(draftTemplate.name)} (جديد)</option>` + opts;
       }
       sel.innerHTML = opts;
       sel.value = draftTemplate.id;
     }
 
-    // Meta inputs
     const nameEl = document.getElementById("rcEditName");
     const descEl = document.getElementById("rcEditDesc");
     const penEl = document.getElementById("rcEditPenalty");
@@ -435,7 +512,6 @@
     if (tPct) tPct.checked = draftTemplate.showPercentage !== false;
     if (tGrd) tGrd.checked = Boolean(draftTemplate.showGradeBadge);
 
-    // Swatches
     const swatchesEl = document.getElementById("rcColorSwatches");
     if (swatchesEl) {
       swatchesEl.innerHTML = SWATCH_COLORS.map(hex => `
@@ -443,9 +519,9 @@
       `).join("");
     }
 
-    renderColumnsBuilder();
     renderQuickBlocks();
-    renderLivePreview();
+    renderFxBar();
+    renderExcelGrid();
     refreshIcons();
   }
 
@@ -469,95 +545,9 @@
     draftTemplate.showTotal = Boolean(document.getElementById("rcToggleTotal")?.checked);
     draftTemplate.showPercentage = Boolean(document.getElementById("rcTogglePercent")?.checked);
     draftTemplate.showGradeBadge = Boolean(document.getElementById("rcToggleGradeBadge")?.checked);
-    renderLivePreview();
+    renderExcelGrid();
   }
   window.onDesignerMetaChange = onDesignerMetaChange;
-
-  function renderColumnsBuilder() {
-    const listEl = document.getElementById("rcColumnsList");
-    if (!listEl || !draftTemplate) return;
-
-    const cols = draftTemplate.columns || [];
-    listEl.innerHTML = cols.map((col, idx) => {
-      const isGraded = col.type === "mark" || col.type === "auto_attendance";
-      const isCustom = String(col.key || "").startsWith("custom_");
-      const thirdInput = isGraded
-        ? `<input type="number" class="rc-input" value="${esc(col.maxMark != null ? col.maxMark : 20)}" min="1" max="500" step="1" title="الدرجة العظمى" placeholder="الدرجة" onchange="updateDraftCol(${idx}, 'maxMark', this.value)" />`
-        : (col.type === "select"
-          ? `<input type="text" class="rc-input" value="${esc((col.options || []).join(', '))}" title="الخيارات مفصولة بفاصلة" placeholder="الخيارات..." onchange="updateDraftCol(${idx}, 'options', this.value)" />`
-          : `<input type="text" class="rc-input" value="${esc(col.unit || '')}" title="الوحدة (اختياري)" placeholder="الوحدة..." onchange="updateDraftCol(${idx}, 'unit', this.value)" />`);
-
-      return `
-        <div class="rc-col-row ${col.enabled === false ? 'disabled' : ''}">
-          <label class="rc-toggle-label" title="تفعيل أو إخفاء العمود">
-            <input type="checkbox" ${col.enabled !== false ? 'checked' : ''} onchange="updateDraftCol(${idx}, 'enabled', this.checked)" />
-          </label>
-          <div class="rc-col-fields">
-            <input type="text" class="rc-input" value="${esc(col.label)}" placeholder="عنوان العمود" oninput="updateDraftCol(${idx}, 'label', this.value)" />
-            <span class="rc-col-type-badge">${esc(TYPE_LABELS[col.type] || col.type)}</span>
-            ${thirdInput}
-            <input type="text" class="rc-input" value="${esc(col.group || '')}" placeholder="مجموعة (اختياري)" onchange="updateDraftCol(${idx}, 'group', this.value)" />
-          </div>
-          <div class="rc-col-actions">
-            <button type="button" class="rc-icon-btn" title="تحريك لأعلى" ${idx === 0 ? 'disabled' : ''} onclick="moveDraftCol(${idx}, -1)"><i data-lucide="chevron-up" style="width:15px;height:15px;"></i></button>
-            <button type="button" class="rc-icon-btn" title="تحريك لأسفل" ${idx === cols.length - 1 ? 'disabled' : ''} onclick="moveDraftCol(${idx}, 1)"><i data-lucide="chevron-down" style="width:15px;height:15px;"></i></button>
-            <button type="button" class="rc-icon-btn rc-btn-danger" title="${isCustom ? 'حذف العمود' : 'إزالة العمود من هذا القالب'}" onclick="removeDraftCol(${idx})"><i data-lucide="x" style="width:15px;height:15px;"></i></button>
-          </div>
-        </div>
-      `;
-    }).join("");
-  }
-
-  function updateDraftCol(idx, prop, val) {
-    if (!draftTemplate || !draftTemplate.columns || !draftTemplate.columns[idx]) return;
-    const col = draftTemplate.columns[idx];
-    if (prop === "enabled") {
-      col.enabled = Boolean(val);
-      renderColumnsBuilder();
-    } else if (prop === "maxMark") {
-      const n = parseFloat(val);
-      col.maxMark = Number.isFinite(n) && n > 0 ? n : 20;
-    } else if (prop === "options") {
-      col.options = String(val || "").split(/[,،]/).map(s => s.trim()).filter(Boolean);
-    } else if (prop === "group") {
-      const g = String(val || "").trim();
-      if (g) col.group = g;
-      else delete col.group;
-    } else {
-      col[prop] = String(val || "").trim();
-    }
-    renderLivePreview();
-    refreshIcons();
-  }
-  window.updateDraftCol = updateDraftCol;
-
-  function moveDraftCol(idx, dir) {
-    if (!draftTemplate || !Array.isArray(draftTemplate.columns)) return;
-    const target = idx + dir;
-    if (target < 0 || target >= draftTemplate.columns.length) return;
-    const arr = draftTemplate.columns;
-    const tmp = arr[idx];
-    arr[idx] = arr[target];
-    arr[target] = tmp;
-    renderColumnsBuilder();
-    renderLivePreview();
-    refreshIcons();
-  }
-  window.moveDraftCol = moveDraftCol;
-
-  function removeDraftCol(idx) {
-    if (!draftTemplate || !Array.isArray(draftTemplate.columns)) return;
-    if (draftTemplate.columns.length <= 1) {
-      showToast("يجب أن يحتوي السجل على عمود واحد على الأقل.", "err");
-      return;
-    }
-    draftTemplate.columns.splice(idx, 1);
-    renderColumnsBuilder();
-    renderQuickBlocks();
-    renderLivePreview();
-    refreshIcons();
-  }
-  window.removeDraftCol = removeDraftCol;
 
   function renderQuickBlocks() {
     const wrap = document.getElementById("rcQuickBlocks");
@@ -565,12 +555,12 @@
     const existingKeys = new Set((draftTemplate.columns || []).map(c => c.key));
     const missing = window.AlbayanRecordsCenter.COLUMN_LIBRARY.filter(b => !existingKeys.has(b.key));
     if (missing.length === 0) {
-      wrap.innerHTML = `<span style="font-size:12px; color:var(--rc-muted); font-weight:700;">جميع الحقول القياسية مضافة بالفعل في هذا السجل.</span>`;
+      wrap.innerHTML = `<span style="font-size:12px; color:var(--rc-muted); font-weight:700;">جميع الحقول القياسية مضافة بالفعل.</span>`;
       return;
     }
     wrap.innerHTML = missing.map(b => `
-      <button type="button" class="rc-quick-block-btn" onclick="addStandardBlockToDraft('${esc(b.key)}')">
-        <i data-lucide="plus" style="width:13px;height:13px;"></i>
+      <button type="button" class="rc-block-chip" onclick="addStandardBlockToDraft('${esc(b.key)}')">
+        <i data-lucide="plus" style="width:12px;height:12px;"></i>
         <span>${esc(b.label)}</span>
       </button>
     `).join("");
@@ -581,183 +571,408 @@
     const block = window.AlbayanRecordsCenter.COLUMN_LIBRARY.find(b => b.key === key);
     if (!block) return;
     draftTemplate.columns.push({ ...clone(block), enabled: true });
-    renderColumnsBuilder();
+    selectedColIdx = draftTemplate.columns.length - 1;
     renderQuickBlocks();
-    renderLivePreview();
+    renderFxBar();
+    renderExcelGrid();
     refreshIcons();
+    showToast(`تمت إضافة عمود «${block.label}».`, "ok");
   }
   window.addStandardBlockToDraft = addStandardBlockToDraft;
 
-  function toggleNewColExtraFields() {
-    const t = document.getElementById("rcNewColType")?.value || "mark";
-    const maxW = document.getElementById("rcNewColMaxWrap");
-    const unitW = document.getElementById("rcNewColUnitWrap");
-    const optW = document.getElementById("rcNewColOptsWrap");
-    if (maxW) maxW.style.display = t === "mark" ? "flex" : "none";
-    if (unitW) unitW.style.display = t === "number" ? "flex" : "none";
-    if (optW) optW.style.display = t === "select" ? "flex" : "none";
-  }
-  window.toggleNewColExtraFields = toggleNewColExtraFields;
-
-  function addCustomColumnToDraft() {
+  function insertExcelColumn(afterIdx) {
     if (!draftTemplate) return;
-    const labelEl = document.getElementById("rcNewColLabel");
-    const typeEl = document.getElementById("rcNewColType");
-    const maxEl = document.getElementById("rcNewColMax");
-    const unitEl = document.getElementById("rcNewColUnit");
-    const optsEl = document.getElementById("rcNewColOpts");
-    const groupEl = document.getElementById("rcNewColGroup");
-
-    const label = (labelEl?.value || "").trim();
-    if (!label) {
-      showToast("يرجى كتابة اسم العمود أولاً.", "err");
-      if (labelEl) labelEl.focus();
-      return;
-    }
-    const type = typeEl?.value || "mark";
     const newCol = {
       key: "custom_" + Date.now().toString(36),
-      label,
-      type,
+      label: "عمود جديد",
+      type: "mark",
+      maxMark: 20,
+      includeInTotal: true,
       enabled: true
     };
-    const grp = (groupEl?.value || "").trim();
-    if (grp) newCol.group = grp;
+    if (typeof afterIdx === "number" && afterIdx >= 0 && afterIdx < draftTemplate.columns.length) {
+      draftTemplate.columns.splice(afterIdx + 1, 0, newCol);
+      selectedColIdx = afterIdx + 1;
+    } else {
+      draftTemplate.columns.push(newCol);
+      selectedColIdx = draftTemplate.columns.length - 1;
+    }
+    renderFxBar();
+    renderExcelGrid();
+    refreshIcons();
+    showToast("تمت إضافة عمود جديد — عدّل اسمه ونوعه من الشريط العلوي أو الجدول.", "ok");
+  }
+  window.insertExcelColumn = insertExcelColumn;
 
-    if (type === "mark") {
-      const m = parseFloat(maxEl?.value);
-      newCol.maxMark = Number.isFinite(m) && m > 0 ? m : 20;
-      newCol.includeInTotal = true;
-    } else if (type === "number") {
-      const u = (unitEl?.value || "").trim();
-      if (u) newCol.unit = u;
-    } else if (type === "select") {
-      const opts = String(optsEl?.value || "").split(/[,،]/).map(s => s.trim()).filter(Boolean);
-      newCol.options = opts.length > 0 ? opts : ["ممتاز", "جيد جداً", "جيد"];
+  function selectExcelColumn(idx) {
+    if (!draftTemplate || idx < 0 || idx >= draftTemplate.columns.length) return;
+    selectedColIdx = idx;
+    renderFxBar();
+    renderExcelGrid();
+    refreshIcons();
+  }
+  window.selectExcelColumn = selectExcelColumn;
+
+  function renderFxBar() {
+    const bar = document.getElementById("rcFxBar");
+    if (!bar || !draftTemplate || !draftTemplate.columns[selectedColIdx]) return;
+    const col = draftTemplate.columns[selectedColIdx];
+    const letter = excelColLetter(selectedColIdx + 1); // A = name, B+ = columns
+    const isGraded = col.type === "mark" || col.type === "auto_attendance";
+    const typeOpts = COLUMN_TYPES.map(t => `<option value="${t.value}" ${col.type === t.value ? 'selected' : ''}>${t.label}</option>`).join("");
+
+    let extraField = "";
+    if (isGraded) {
+      extraField = `
+        <input type="number" class="rc-input" style="width:82px;" min="1" max="500" value="${esc(col.maxMark != null ? col.maxMark : 20)}" title="الدرجة العظمى" placeholder="الدرجة" onchange="updateSelectedCol('maxMark', this.value)" />
+      `;
+    } else if (col.type === "select") {
+      extraField = `
+        <input type="text" class="rc-input" style="min-width:150px;" value="${esc((col.options || []).join(', '))}" title="الخيارات مفصولة بفاصلة" placeholder="ممتاز, جيد جداً, جيد" onchange="updateSelectedCol('options', this.value)" />
+      `;
+    } else if (col.type === "number" || col.type === "auto_pages" || col.type === "absent_days") {
+      extraField = `
+        <input type="text" class="rc-input" style="width:90px;" value="${esc(col.unit || '')}" title="الوحدة" placeholder="الوحدة (وجه)" onchange="updateSelectedCol('unit', this.value)" />
+      `;
     }
 
-    draftTemplate.columns.push(newCol);
-    if (labelEl) labelEl.value = "";
-    if (groupEl) groupEl.value = "";
-    renderColumnsBuilder();
-    renderLivePreview();
-    refreshIcons();
-    showToast(`تمت إضافة العمود «${label}» إلى السجل.`, "ok");
+    bar.innerHTML = `
+      <span class="rc-fx-tag" title="العمود المحدد">fx ${letter}</span>
+      <div class="rc-fx-fields">
+        <input type="text" class="rc-input" style="min-width:120px; max-width:170px;" value="${esc(col.label)}" placeholder="اسم العمود" oninput="updateSelectedCol('label', this.value, true)" />
+        <select class="rc-select" style="width:auto;" onchange="updateSelectedCol('type', this.value)" title="نوع العمود">${typeOpts}</select>
+        ${extraField}
+        <input type="text" class="rc-input" style="min-width:110px; max-width:150px;" value="${esc(col.group || '')}" placeholder="مجموعة (اختياري)" onchange="updateSelectedCol('group', this.value)" />
+      </div>
+      <div style="display:flex; align-items:center; gap:4px;">
+        <button type="button" class="rc-icon-btn" title="تحريك لليمين" ${selectedColIdx === 0 ? 'disabled' : ''} onclick="moveSelectedCol(-1)"><i data-lucide="chevron-right" style="width:15px;height:15px;"></i></button>
+        <button type="button" class="rc-icon-btn" title="تحريك لليسار" ${selectedColIdx === draftTemplate.columns.length - 1 ? 'disabled' : ''} onclick="moveSelectedCol(1)"><i data-lucide="chevron-left" style="width:15px;height:15px;"></i></button>
+        <button type="button" class="rc-icon-btn" title="${col.enabled === false ? 'إظهار العمود' : 'إخفاء العمود'}" onclick="updateSelectedCol('enabled', ${col.enabled === false ? 'true' : 'false'})">
+          <i data-lucide="${col.enabled === false ? 'eye-off' : 'eye'}" style="width:14px;height:14px;"></i>
+        </button>
+        <button type="button" class="rc-icon-btn" title="إدراج عمود بعده" onclick="insertExcelColumn(${selectedColIdx})"><i data-lucide="plus" style="width:14px;height:14px;color:var(--rc-excel);"></i></button>
+        <button type="button" class="rc-icon-btn danger" title="حذف العمود" onclick="deleteSelectedCol()"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>
+      </div>
+    `;
   }
-  window.addCustomColumnToDraft = addCustomColumnToDraft;
 
-  function renderLivePreview() {
-    const engine = window.AlbayanRecordsCenter;
+  function updateSelectedCol(prop, val, silentFx = false) {
+    if (!draftTemplate || !draftTemplate.columns[selectedColIdx]) return;
+    const col = draftTemplate.columns[selectedColIdx];
+    if (prop === "label") {
+      col.label = String(val || "").trim() || "عمود";
+    } else if (prop === "type") {
+      col.type = val;
+      if ((val === "mark" || val === "auto_attendance") && !col.maxMark) {
+        col.maxMark = 20;
+        col.includeInTotal = true;
+      }
+      if (val === "select" && (!Array.isArray(col.options) || col.options.length === 0)) {
+        col.options = ["ممتاز", "جيد جداً", "جيد", "يحتاج متابعة"];
+      }
+    } else if (prop === "maxMark") {
+      const n = parseFloat(val);
+      col.maxMark = Number.isFinite(n) && n > 0 ? n : 20;
+    } else if (prop === "options") {
+      const arr = String(val || "").split(/[,،]/).map(s => s.trim()).filter(Boolean);
+      col.options = arr.length > 0 ? arr : ["ممتاز", "جيد"];
+    } else if (prop === "group") {
+      const g = String(val || "").trim();
+      if (g) col.group = g;
+      else delete col.group;
+    } else if (prop === "enabled") {
+      col.enabled = Boolean(val);
+    } else if (prop === "unit") {
+      col.unit = String(val || "").trim();
+    }
+    if (!silentFx) renderFxBar();
+    renderExcelGrid();
+    refreshIcons();
+  }
+  window.updateSelectedCol = updateSelectedCol;
+
+  function renameHeaderInline(idx, val) {
+    if (!draftTemplate || !draftTemplate.columns[idx]) return;
+    draftTemplate.columns[idx].label = String(val || "").trim() || "عمود";
+    if (idx === selectedColIdx) {
+      const fxInput = document.querySelector("#rcFxBar .rc-fx-fields input[type='text']");
+      if (fxInput && document.activeElement !== fxInput) fxInput.value = draftTemplate.columns[idx].label;
+    }
+  }
+  window.renameHeaderInline = renameHeaderInline;
+
+  function moveSelectedCol(dir) {
     if (!draftTemplate) return;
-    const cols = engine.getEnabledColumns(draftTemplate);
+    const target = selectedColIdx + dir;
+    if (target < 0 || target >= draftTemplate.columns.length) return;
+    const arr = draftTemplate.columns;
+    const tmp = arr[selectedColIdx];
+    arr[selectedColIdx] = arr[target];
+    arr[target] = tmp;
+    selectedColIdx = target;
+    renderFxBar();
+    renderExcelGrid();
+    refreshIcons();
+  }
+  window.moveSelectedCol = moveSelectedCol;
+
+  function deleteSelectedCol() {
+    if (!draftTemplate) return;
+    if (draftTemplate.columns.length <= 1) {
+      showToast("يجب أن يحتوي السجل على عمود واحد على الأقل.", "err");
+      return;
+    }
+    draftTemplate.columns.splice(selectedColIdx, 1);
+    if (selectedColIdx >= draftTemplate.columns.length) {
+      selectedColIdx = draftTemplate.columns.length - 1;
+    }
+    renderQuickBlocks();
+    renderFxBar();
+    renderExcelGrid();
+    refreshIcons();
+  }
+  window.deleteSelectedCol = deleteSelectedCol;
+
+  function onSampleCellEdit(rowIdx, key, val, isNumeric) {
+    if (!sampleRows[rowIdx]) return;
+    if (isNumeric) {
+      const n = parseFloat(val);
+      sampleRows[rowIdx][key] = Number.isFinite(n) && n >= 0 ? n : 0;
+    } else {
+      sampleRows[rowIdx][key] = val;
+    }
+    updateExcelComputedCells();
+  }
+  window.onSampleCellEdit = onSampleCellEdit;
+
+  function addSampleExcelRow() {
+    sampleRows.push({
+      name: `طالب تجريبي ${sampleRows.length + 1}`,
+      memo: "من سورة المزمل إلى المدثر",
+      memo_pages: 2,
+      memo_grade: 35,
+      rev: "تبارك",
+      sard_pages: 5,
+      rev_grade: 25,
+      absent_days: 1,
+      activity_mark: 18,
+      fiqh: 18,
+      tafsir: 17,
+      adhkar: 19,
+      seerah: 18
+    });
+    renderExcelGrid();
+  }
+  window.addSampleExcelRow = addSampleExcelRow;
+
+  function computeSampleRow(row) {
+    const engine = window.AlbayanRecordsCenter;
+    const enabledCols = engine.getEnabledColumns(draftTemplate);
+    const maxTotal = engine.getTemplateMaxTotal(draftTemplate);
+    const penalty = Number(draftTemplate.attendancePenalty) || 0.5;
+    const absent = Number(row.absent_days) || 0;
+
+    let sum = 0;
+    const attValues = {};
+    enabledCols.forEach(col => {
+      if (col.type === "auto_attendance") {
+        const m = Number(col.maxMark) || 30;
+        const v = Math.max(0, Math.round((m - absent * penalty) * 10) / 10);
+        attValues[col.key] = v;
+        if (col.includeInTotal !== false) sum += v;
+      } else if (col.type === "mark") {
+        const m = Number(col.maxMark) || 20;
+        const raw = row[col.key] !== undefined ? Number(row[col.key]) : Math.round(m * 0.85);
+        const clamped = Number.isFinite(raw) ? Math.max(0, Math.min(m, raw)) : 0;
+        if (col.includeInTotal !== false) sum += clamped;
+      }
+    });
+    sum = Math.round(sum * 10) / 10;
+    const pct = maxTotal > 0 ? Math.round((sum / maxTotal) * 1000) / 10 : 0;
+    const grade = engine.getVerbalGrade(pct, draftTemplate);
+    return { sum, maxTotal, pct, grade, attValues };
+  }
+
+  function updateExcelComputedCells() {
+    if (!draftTemplate) return;
+    const excT = Number(draftTemplate.excellentThreshold) || 90;
+    const passT = Number(draftTemplate.passThreshold) || 50;
+    let totalPctSum = 0;
+    let totalScoreSum = 0;
+
+    sampleRows.forEach((row, rIdx) => {
+      const calc = computeSampleRow(row);
+      totalPctSum += calc.pct;
+      totalScoreSum += calc.sum;
+
+      Object.entries(calc.attValues).forEach(([k, v]) => {
+        const el = document.getElementById(`rc-att-${rIdx}-${k}`);
+        if (el) el.textContent = String(v);
+      });
+
+      const totEl = document.getElementById(`rc-tot-${rIdx}`);
+      if (totEl) totEl.textContent = `${calc.sum} / ${calc.maxTotal}`;
+
+      const badgeStyle = calc.pct >= excT
+        ? "background:#dcfce7; color:#166534;"
+        : (calc.pct >= passT ? "background:#dbeafe; color:#1e40af;" : "background:#fee2e2; color:#991b1b;");
+
+      const pctEl = document.getElementById(`rc-pct-${rIdx}`);
+      if (pctEl) pctEl.innerHTML = `<span class="rc-badge" style="${badgeStyle}">${calc.pct}%</span>`;
+
+      const grdEl = document.getElementById(`rc-grd-${rIdx}`);
+      if (grdEl) grdEl.innerHTML = `<span class="rc-badge" style="${badgeStyle}">${esc(calc.grade.label)}</span>`;
+    });
+
+    const avgTotEl = document.getElementById("rc-avg-tot");
+    const avgPctEl = document.getElementById("rc-avg-pct");
+    if (sampleRows.length > 0) {
+      if (avgTotEl) avgTotEl.textContent = (totalScoreSum / sampleRows.length).toFixed(1);
+      if (avgPctEl) avgPctEl.textContent = `${(totalPctSum / sampleRows.length).toFixed(1)}%`;
+    }
+  }
+
+  function renderExcelGrid() {
+    const engine = window.AlbayanRecordsCenter;
+    const viewport = document.getElementById("rcExcelViewport");
+    if (!viewport || !draftTemplate) return;
+
+    const cols = draftTemplate.columns || [];
+    const enabledCount = engine.getEnabledColumns(draftTemplate).length;
     const maxTotal = engine.getTemplateMaxTotal(draftTemplate);
 
     const totalPill = document.getElementById("rcDesignerTotalPill");
-    if (totalPill) totalPill.textContent = `المجموع الكلي: ${maxTotal} درجة`;
     const metaPill = document.getElementById("rcPreviewMetaPill");
-    if (metaPill) metaPill.textContent = `${cols.length} عمود مفعّل • ${maxTotal} درجة`;
+    if (totalPill) totalPill.textContent = `المجموع: ${maxTotal} درجة`;
+    if (metaPill) metaPill.textContent = `${enabledCount} عمود مفعّل`;
 
-    const wrap = document.getElementById("rcLivePreviewWrap");
-    if (!wrap) return;
-
+    const showTotal = draftTemplate.showTotal !== false && maxTotal > 0;
+    const showPct = draftTemplate.showPercentage !== false && maxTotal > 0;
+    const showGrade = Boolean(draftTemplate.showGradeBadge && maxTotal > 0);
     const hasGroups = cols.some(c => c.group);
-    const accent = draftTemplate.accentColor || "#2563eb";
 
-    // Build header rows
-    let row1 = `<th ${hasGroups ? 'rowspan="2"' : ''} style="border-top:3px solid ${esc(accent)};">#</th>`;
-    row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="border-top:3px solid ${esc(accent)}; min-width:120px;">اسم الطالب</th>`;
-    let row2 = "";
+    // 1. Excel Column Letters Row (A, B, C...)
+    let lettersHtml = `<th class="rc-row-corner"></th><th class="rc-col-fixed">A</th>`;
+    cols.forEach((c, idx) => {
+      const selCls = idx === selectedColIdx ? "is-selected-col" : "";
+      lettersHtml += `<th class="${selCls}" onclick="selectExcelColumn(${idx})">${excelColLetter(idx + 1)}</th>`;
+    });
+    let extraIdx = cols.length + 1;
+    if (showTotal) lettersHtml += `<th>${excelColLetter(extraIdx++)}</th>`;
+    if (showPct) lettersHtml += `<th>${excelColLetter(extraIdx++)}</th>`;
+    if (showGrade) lettersHtml += `<th>${excelColLetter(extraIdx++)}</th>`;
+    lettersHtml += `<th class="rc-add-col-th" title="إضافة عمود جديد" onclick="insertExcelColumn()">+</th>`;
 
-    for (let i = 0; i < cols.length; i++) {
-      const c = cols[i];
-      if (hasGroups && c.group) {
-        let span = 1;
-        while (i + span < cols.length && cols[i + span].group === c.group) span++;
-        row1 += `<th colspan="${span}" style="border-top:3px solid ${esc(accent)};">${esc(c.group)}</th>`;
-        for (let j = i; j < i + span; j++) {
-          const gc = cols[j];
-          const maxTxt = (gc.type === "mark" || gc.type === "auto_attendance") && gc.maxMark ? ` <small style="color:var(--rc-muted);">(${gc.maxMark})</small>` : "";
-          row2 += `<th>${esc(gc.label)}${maxTxt}</th>`;
+    // 2. Optional Group Header Row
+    let groupRowHtml = "";
+    if (hasGroups) {
+      groupRowHtml = `<tr class="rc-excel-group-row"><th class="rc-row-corner"></th><th class="rc-col-fixed"></th>`;
+      for (let i = 0; i < cols.length; i++) {
+        const g = cols[i].group || "";
+        if (g) {
+          let span = 1;
+          while (i + span < cols.length && (cols[i + span].group || "") === g) span++;
+          groupRowHtml += `<th colspan="${span}" style="border-bottom:2px solid ${esc(draftTemplate.accentColor || '#15803d')};">${esc(g)}</th>`;
+          i += span - 1;
+        } else {
+          groupRowHtml += `<th></th>`;
         }
-        i += span - 1;
-      } else {
-        const maxTxt = (c.type === "mark" || c.type === "auto_attendance") && c.maxMark ? ` <small style="color:var(--rc-muted);">(${c.maxMark})</small>` : "";
-        row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="border-top:3px solid ${esc(accent)};">${esc(c.label)}${maxTxt}</th>`;
       }
-    }
-    if (draftTemplate.showTotal !== false && maxTotal > 0) {
-      row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="border-top:3px solid ${esc(accent)};">المجموع <small>(${maxTotal})</small></th>`;
-    }
-    if (draftTemplate.showPercentage !== false && maxTotal > 0) {
-      row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="border-top:3px solid ${esc(accent)};">النسبة</th>`;
-    }
-    if (draftTemplate.showGradeBadge && maxTotal > 0) {
-      row1 += `<th ${hasGroups ? 'rowspan="2"' : ''} style="border-top:3px solid ${esc(accent)};">التقدير</th>`;
+      if (showTotal) groupRowHtml += `<th></th>`;
+      if (showPct) groupRowHtml += `<th></th>`;
+      if (showGrade) groupRowHtml += `<th></th>`;
+      groupRowHtml += `<th></th></tr>`;
     }
 
-    // Two sample students
-    const samples = [
-      { name: "عبدالله محمد السالم", ratio: 0.94, absent: 0, surah: "من النبأ إلى النازعات", pages: 4 },
-      { name: "أنس خالد العمري", ratio: 0.78, absent: 2, surah: "من الملك إلى القلم", pages: 2.5 }
-    ];
-
-    const bodyRows = samples.map((sp, sIdx) => {
-      let sum = 0;
-      const cells = cols.map(c => {
-        if (c.type === "surah_range") return `<td>${esc(sp.surah)}</td>`;
-        if (c.type === "auto_pages") return `<td>${sp.pages} ${esc(c.unit || "وجه")}</td>`;
-        if (c.type === "number") return `<td>${sp.pages * 2} ${esc(c.unit || "")}</td>`;
-        if (c.type === "absent_days") return `<td>${sp.absent} أيام</td>`;
-        if (c.type === "auto_attendance") {
-          const maxM = Number(c.maxMark) || 30;
-          const pen = Number(draftTemplate.attendancePenalty) || 0.5;
-          const v = Math.max(0, Math.round((maxM - sp.absent * pen) * 10) / 10);
-          if (c.includeInTotal !== false) sum += v;
-          return `<td><strong>${v} / ${maxM}</strong></td>`;
-        }
-        if (c.type === "mark") {
-          const maxM = Number(c.maxMark) || 20;
-          const v = Math.round(maxM * sp.ratio);
-          if (c.includeInTotal !== false) sum += v;
-          return `<td><strong>${v} / ${maxM}</strong></td>`;
-        }
-        if (c.type === "select") {
-          const opt = (c.options && c.options[sIdx % c.options.length]) || "ممتاز";
-          return `<td><span class="rc-preview-badge" style="background:var(--rc-primary-soft); color:var(--rc-primary);">${esc(opt)}</span></td>`;
-        }
-        return `<td style="color:var(--rc-muted);">ممتاز ومنضبط</td>`;
-      }).join("");
-
-      sum = Math.round(sum * 10) / 10;
-      const pct = maxTotal > 0 ? Math.round((sum / maxTotal) * 1000) / 10 : 0;
-      const grade = engine.getVerbalGrade(pct, draftTemplate);
-      const pctStyle = pct >= (draftTemplate.excellentThreshold || 90)
-        ? "background:#f0fdf4; color:#166534; border:1px solid #bbf7d0;"
-        : (pct >= (draftTemplate.passThreshold || 50)
-          ? "background:#eff6ff; color:#1e40af; border:1px solid #bfdbfe;"
-          : "background:#fff1f2; color:#e11d48; border:1px solid #fecdd3;");
-
-      return `
-        <tr>
-          <td>${sIdx + 1}</td>
-          <td style="text-align:right; font-weight:800;">${esc(sp.name)}</td>
-          ${cells}
-          ${draftTemplate.showTotal !== false && maxTotal > 0 ? `<td style="font-weight:900; color:${esc(accent)};">${sum} / ${maxTotal}</td>` : ""}
-          ${draftTemplate.showPercentage !== false && maxTotal > 0 ? `<td><span class="rc-preview-badge" style="${pctStyle}">${pct}%</span></td>` : ""}
-          ${draftTemplate.showGradeBadge && maxTotal > 0 ? `<td><span class="rc-preview-badge" style="${pctStyle}">${esc(grade.label)}</span></td>` : ""}
-        </tr>
+    // 3. Editable Column Headers Row
+    let headHtml = `<th class="rc-row-corner">#</th><th class="rc-col-fixed" style="min-width:135px;">اسم الطالب</th>`;
+    cols.forEach((c, idx) => {
+      const selCls = idx === selectedColIdx ? "is-selected-col" : "";
+      const disCls = c.enabled === false ? "is-disabled-col" : "";
+      const subTxt = (c.type === "mark" || c.type === "auto_attendance")
+        ? `الدرجة: ${c.maxMark || 20}`
+        : (c.unit ? `الوحدة: ${c.unit}` : "");
+      headHtml += `
+        <th class="${selCls} ${disCls}" onclick="selectExcelColumn(${idx})">
+          <input type="text" class="rc-head-label-input" value="${esc(c.label)}" onclick="selectExcelColumn(${idx})" oninput="renameHeaderInline(${idx}, this.value)" aria-label="اسم العمود" />
+          ${subTxt ? `<span class="rc-head-sub">${esc(subTxt)}</span>` : ""}
+        </th>
       `;
+    });
+    if (showTotal) headHtml += `<th class="rc-col-fixed">المجموع<span class="rc-head-sub">(${maxTotal})</span></th>`;
+    if (showPct) headHtml += `<th class="rc-col-fixed">النسبة<span class="rc-head-sub">(%)</span></th>`;
+    if (showGrade) headHtml += `<th class="rc-col-fixed">التقدير</th>`;
+    headHtml += `<th class="rc-add-col-th" title="إضافة عمود جديد" onclick="insertExcelColumn()">+</th>`;
+
+    // 4. Interactive Sample Student Rows
+    const bodyRowsHtml = sampleRows.map((row, rIdx) => {
+      const calc = computeSampleRow(row);
+      let cellsHtml = `<td class="rc-row-num">${rIdx + 1}</td>`;
+      cellsHtml += `<td class="rc-cell"><input type="text" class="rc-cell-input rc-cell-name" value="${esc(row.name)}" oninput="onSampleCellEdit(${rIdx}, 'name', this.value, false)" /></td>`;
+
+      cols.forEach((c, cIdx) => {
+        const selCls = cIdx === selectedColIdx ? "is-selected-col" : "";
+        const disCls = c.enabled === false ? "is-disabled-col" : "";
+        const tdCls = `rc-cell ${selCls} ${disCls}`;
+
+        if (c.type === "auto_attendance") {
+          const val = calc.attValues[c.key] !== undefined ? calc.attValues[c.key] : (c.maxMark || 30);
+          cellsHtml += `<td class="${tdCls} rc-cell-static" onclick="selectExcelColumn(${cIdx})"><span id="rc-att-${rIdx}-${esc(c.key)}">${val}</span> <small style="color:var(--rc-muted);">/ ${c.maxMark || 30}</small></td>`;
+        } else if (c.type === "mark") {
+          const m = Number(c.maxMark) || 20;
+          const val = row[c.key] !== undefined ? row[c.key] : Math.round(m * 0.85);
+          cellsHtml += `<td class="${tdCls}" onclick="selectExcelColumn(${cIdx})"><input type="number" class="rc-cell-input" min="0" max="${m}" step="0.5" value="${esc(val)}" oninput="onSampleCellEdit(${rIdx}, '${esc(c.key)}', this.value, true)" /></td>`;
+        } else if (c.type === "absent_days" || c.type === "number" || c.type === "auto_pages") {
+          const val = row[c.key] !== undefined ? row[c.key] : 0;
+          cellsHtml += `<td class="${tdCls}" onclick="selectExcelColumn(${cIdx})"><input type="number" class="rc-cell-input" min="0" step="0.5" value="${esc(val)}" oninput="onSampleCellEdit(${rIdx}, '${esc(c.key)}', this.value, true)" /></td>`;
+        } else if (c.type === "select") {
+          const opts = Array.isArray(c.options) && c.options.length > 0 ? c.options : ["ممتاز", "جيد جداً", "جيد"];
+          const cur = row[c.key] || opts[rIdx % opts.length];
+          const optsHtml = opts.map(o => `<option value="${esc(o)}" ${cur === o ? 'selected' : ''}>${esc(o)}</option>`).join("");
+          cellsHtml += `<td class="${tdCls}" onclick="selectExcelColumn(${cIdx})"><select class="rc-cell-select" onchange="onSampleCellEdit(${rIdx}, '${esc(c.key)}', this.value, false)">${optsHtml}</select></td>`;
+        } else {
+          const val = row[c.key] !== undefined ? row[c.key] : (c.type === "surah_range" ? "من النبأ إلى النازعات" : "ملاحظة");
+          cellsHtml += `<td class="${tdCls}" onclick="selectExcelColumn(${cIdx})"><input type="text" class="rc-cell-input" value="${esc(val)}" oninput="onSampleCellEdit(${rIdx}, '${esc(c.key)}', this.value, false)" /></td>`;
+        }
+      });
+
+      if (showTotal) cellsHtml += `<td class="rc-cell-formula" style="color:${esc(draftTemplate.accentColor || '#15803d')};" id="rc-tot-${rIdx}"></td>`;
+      if (showPct) cellsHtml += `<td class="rc-cell-formula" id="rc-pct-${rIdx}"></td>`;
+      if (showGrade) cellsHtml += `<td class="rc-cell-formula" id="rc-grd-${rIdx}"></td>`;
+      cellsHtml += `<td class="rc-cell-static" style="color:var(--rc-muted);"></td>`;
+
+      return `<tr>${cellsHtml}</tr>`;
     }).join("");
 
-    wrap.innerHTML = `
-      <table class="rc-preview-table">
+    // 5. Summary / Average Row (Excel SUM/AVG Row)
+    const emptyMiddle = cols.map(() => `<td></td>`).join("");
+    const footerRow = `
+      <tr style="background:var(--rc-excel-header); font-weight:900;">
+        <td class="rc-row-num">Σ</td>
+        <td class="rc-cell-name" style="color:var(--rc-excel);">متوسط العينة (تلقائي)</td>
+        ${emptyMiddle}
+        ${showTotal ? `<td class="rc-cell-formula" id="rc-avg-tot" style="color:var(--rc-excel);"></td>` : ""}
+        ${showPct ? `<td class="rc-cell-formula" id="rc-avg-pct" style="color:var(--rc-excel);"></td>` : ""}
+        ${showGrade ? `<td></td>` : ""}
+        <td></td>
+      </tr>
+    `;
+
+    viewport.innerHTML = `
+      <table class="rc-excel-table">
         <thead>
-          <tr>${row1}</tr>
-          ${hasGroups ? `<tr>${row2}</tr>` : ""}
+          <tr class="rc-excel-letters-row">${lettersHtml}</tr>
+          ${groupRowHtml}
+          <tr class="rc-excel-head-row">${headHtml}</tr>
         </thead>
-        <tbody>${bodyRows}</tbody>
+        <tbody>
+          ${bodyRowsHtml}
+          ${footerRow}
+        </tbody>
       </table>
     `;
+
+    updateExcelComputedCells();
   }
 
   async function saveCurrentDraftTemplate() {
@@ -765,7 +980,7 @@
     onDesignerMetaChange();
     const enabled = window.AlbayanRecordsCenter.getEnabledColumns(draftTemplate);
     if (enabled.length === 0) {
-      showToast("يرجى تفعيل عمود واحد على الأقل قبل الحفظ.", "err");
+      showToast("يرجى إظهار عمود واحد على الأقل قبل الحفظ.", "err");
       return;
     }
     const res = await window.AlbayanRecordsCenter.upsertTemplate(draftTemplate);
@@ -773,7 +988,7 @@
     draftTemplate = clone(window.AlbayanRecordsCenter.getTemplateById(draftTemplate.id));
     renderDesigner();
     renderGallery();
-    showToast(res.synced ? "تم حفظ السجل ومزامنته مع السحابة بنجاح." : "تم حفظ السجل محلياً (سيُزامن عند عودة الإنترنت).", "ok");
+    showToast(res.synced ? "تم حفظ السجل ومزامنته مع السحابة بنجاح ✓" : "تم حفظ السجل محلياً ✓", "ok");
   }
   window.saveCurrentDraftTemplate = saveCurrentDraftTemplate;
 
@@ -819,7 +1034,7 @@
     });
 
     if (filtered.length === 0) {
-      listEl.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:28px; color:var(--rc-muted); font-weight:700;">لا توجد حلقات مطابقة للبحث حالياً.</div>`;
+      listEl.innerHTML = `<div style="grid-column:1/-1; text-align:center; padding:24px; color:var(--rc-muted); font-weight:700;">لا توجد حلقات مطابقة للبحث حالياً.</div>`;
       return;
     }
 
@@ -839,18 +1054,16 @@
               <span>${esc(c.name)}</span>
             </label>
             <a href="roster.html?circle_id=${encodeURIComponent(c.id)}" class="rc-icon-btn" title="فتح سجل الحلقة">
-              <i data-lucide="external-link" style="width:15px;height:15px;"></i>
+              <i data-lucide="external-link" style="width:14px;height:14px;"></i>
             </a>
           </div>
           <div class="rc-circle-meta">
             ${c.teacher_name ? `المعلم: ${esc(c.teacher_name)} • ` : ""}
-            السجل الحالي: <strong style="color:${esc(activeTpl.accentColor || '#2563eb')};">${esc(activeTpl.name)}</strong>
+            السجل: <strong style="color:${esc(activeTpl.accentColor || '#15803d')};">${esc(activeTpl.name)}</strong>
           </div>
-          <div class="rc-circle-bottom">
-            <select class="rc-select" onchange="quickChangeCircleTemplate('${esc(c.id)}', this.value)" aria-label="تغيير سجل الحلقة">
-              ${templateOpts.replace(`value="${esc(boundId)}"`, `value="${esc(boundId)}" selected`)}
-            </select>
-          </div>
+          <select class="rc-select" style="width:100%;" onchange="quickChangeCircleTemplate('${esc(c.id)}', this.value)" aria-label="تغيير سجل الحلقة">
+            ${templateOpts.replace(`value="${esc(boundId)}"`, `value="${esc(boundId)}" selected`)}
+          </select>
         </div>
       `;
     }).join("");
@@ -884,7 +1097,7 @@
     rcState = res.state || window.AlbayanRecordsCenter.loadStateLocal();
     renderBindingsList();
     renderGallery();
-    showToast(res.synced ? "تم حفظ ربط الحلقات بالسجل بنجاح." : "تم حفظ الربط محلياً.", "ok");
+    showToast(res.synced ? "تم حفظ ربط الحلقات بنجاح ✓" : "تم حفظ الربط محلياً ✓", "ok");
   }
   window.saveBulkCircleBindings = saveBulkCircleBindings;
 
@@ -894,7 +1107,7 @@
     syncBindingCheckboxesFromState();
     renderBindingsList();
     renderGallery();
-    showToast("تم تغيير سجل الحلقة بنجاح.", "ok");
+    showToast("تم تغيير سجل الحلقة بنجاح ✓", "ok");
   }
   window.quickChangeCircleTemplate = quickChangeCircleTemplate;
 
@@ -910,7 +1123,6 @@
     await loadAllCircles();
     renderGallery();
 
-    // Sync latest from cloud in background
     try {
       const synced = await window.AlbayanRecordsCenter.syncFromCloud();
       if (synced) {
@@ -927,7 +1139,6 @@
       }
     } catch (e) {}
 
-    // Support URL params like ?tab=bindings&template=tpl_...
     const params = new URLSearchParams(window.location.search);
     const reqTpl = params.get("template");
     const reqTab = params.get("tab");

@@ -1576,7 +1576,8 @@ async function buildServerlessAnalytics(year, month, requestedExamId, externalSi
       const qKey = selectedExam ? qText : `${examTag}::${qText}`;
       if (!questionMap[qKey]) {
         questionMap[qKey] = {
-          question_text: selectedExam || !r.exam_title ? qText : `${qText} — (${r.exam_title})`,
+          question_text: qText,
+          exam_title: r.exam_title || "",
           question_type: a.question_type || "choice",
           total_attempts: 0,
           correct_count: 0
@@ -1596,6 +1597,7 @@ async function buildServerlessAnalytics(year, month, requestedExamId, externalSi
     return {
       id: idx + 1,
       question_text: q.question_text,
+      exam_title: q.exam_title || "",
       question_type: q.question_type,
       total_attempts: tot,
       correct_count: corr,
@@ -2140,14 +2142,12 @@ function populateAnalyticsExamsList(examsList, selectedExamId) {
   if (!select) return;
 
   const currentVal = select.value;
-  let optionsHtml = `<option value="all">📊 جميع الاختبارات (تقرير تراكمي شامل)</option>`;
-  
+  let optionsHtml = `<option value="all">جميع الاختبارات</option>`;
+
   examsList.forEach(e => {
-    const isAct = e.is_active === 1 ? " (مفعل حالياً)" : "";
-    const qCount = e.question_count ? ` - ${e.question_count} أسئلة` : "";
-    optionsHtml += `<option value="${e.id}">📝 ${e.title} (${e.duration_minutes || 20} دقيقة${qCount})${isAct}</option>`;
+    optionsHtml += `<option value="${escapeHtml(e.id)}">${escapeHtml(e.title)}</option>`;
   });
-  
+
   select.innerHTML = optionsHtml;
 
   if (selectedExamId) {
@@ -2753,44 +2753,60 @@ function renderGradeBreakdowns(memoBreakdown, revBreakdown, summary = null) {
 function renderKPISummary(summary, selectedExam) {
   if (!summary) return;
 
+  const totalStudents = Number(summary.total_students) || 0;
   const elTotal = document.getElementById("kpiTotalStudents");
-  if (elTotal) elTotal.textContent = summary.total_students || 0;
-  
+  if (elTotal) elTotal.textContent = totalStudents;
+
+  const elFooterCount = document.getElementById("kpiTotalStudentsFooter");
+  if (elFooterCount) elFooterCount.textContent = `${totalStudents} طالب`;
+
   const elQCount = document.getElementById("kpiExamQuestionsCount");
   if (elQCount) {
-    if (selectedExam && selectedExam.question_count !== undefined) {
+    if (selectedExam && selectedExam.question_count !== undefined && selectedExam.question_count > 0) {
       elQCount.textContent = `${selectedExam.question_count} أسئلة بالاختبار`;
     } else {
       elQCount.textContent = `مسجلين بالنظام`;
     }
   }
 
+  const avgPct = Number(summary.avg_percent) || 0;
   const elAvg = document.getElementById("kpiAvgScore");
   if (elAvg) {
-    if (selectedExam) {
-      elAvg.textContent = `${summary.avg_score || 0} (${summary.avg_percent || 0}%)`;
-    } else {
-      elAvg.textContent = `${summary.avg_percent || 0}%`;
-    }
+    elAvg.textContent = `${avgPct}%`;
   }
 
-  const elScoreRange = document.getElementById("kpiScoreRange");
-  if (elScoreRange) {
-    if (summary.total_students > 0) {
-      elScoreRange.textContent = `أعلى: ${summary.max_score || 0} | أدنى: ${summary.min_score || 0}`;
-    } else {
-      elScoreRange.textContent = `أعلى: 0 | أدنى: 0`;
-    }
-  }
+  const elMax = document.getElementById("kpiMaxScoreVal");
+  const elMin = document.getElementById("kpiMinScoreVal");
+  if (elMax) elMax.textContent = totalStudents > 0 ? (summary.max_score || 0) : 0;
+  if (elMin) elMin.textContent = totalStudents > 0 ? (summary.min_score || 0) : 0;
+
+  const passRate = Math.max(0, Math.min(100, parseFloat(summary.pass_rate) || 0));
+  const failRate = Math.max(0, Math.min(100, parseFloat(summary.fail_rate) || 0));
+  const circumference = 2 * Math.PI * 24; // ~150.796
 
   const elPassRate = document.getElementById("kpiPassRate");
   if (elPassRate) elPassRate.textContent = `${summary.pass_rate || 0}%`;
   const elPassCount = document.getElementById("kpiPassCount");
   if (elPassCount) elPassCount.textContent = `${summary.passed_count || 0} طلاب ناجحين`;
+  const elPassDonut = document.getElementById("kpiPassDonut");
+  if (elPassDonut) {
+    elPassDonut.setAttribute("stroke-dasharray", circumference.toFixed(1));
+    elPassDonut.setAttribute("stroke-dashoffset", (circumference * (1 - passRate / 100)).toFixed(1));
+  }
+  const elPassBar = document.getElementById("kpiPassBarFill");
+  if (elPassBar) elPassBar.style.width = `${passRate}%`;
+
   const elFailRate = document.getElementById("kpiFailRate");
   if (elFailRate) elFailRate.textContent = `${summary.fail_rate || 0}%`;
   const elFailCount = document.getElementById("kpiFailCount");
   if (elFailCount) elFailCount.textContent = `${summary.failed_count || 0} طلاب راسبين`;
+  const elFailDonut = document.getElementById("kpiFailDonut");
+  if (elFailDonut) {
+    elFailDonut.setAttribute("stroke-dasharray", circumference.toFixed(1));
+    elFailDonut.setAttribute("stroke-dashoffset", (circumference * (1 - failRate / 100)).toFixed(1));
+  }
+  const elFailBar = document.getElementById("kpiFailBarFill");
+  if (elFailBar) elFailBar.style.width = `${failRate}%`;
 }
 
 function sortCircleRankingsList(rankings, sortKey) {
@@ -3076,25 +3092,75 @@ function getTypeName(qtype) {
 
 function renderQuestionAccuracyList(questionStats) {
   const container = document.getElementById("questionAccuracyList");
+  if (!container) return;
   if (!questionStats || questionStats.length === 0) {
     container.innerHTML = `<div style="text-align:center; padding:16px; color:var(--muted)">لا تتوفر إحصائيات أسئلة تفصيلية بعد.</div>`;
     return;
   }
 
-  container.innerHTML = questionStats.map((q, i) => {
-    const accuracy = q.accuracy || 0;
-    return `
-      <div class="accuracy-item">
-        <div class="acc-item-head">
-          <span>${i + 1}. ${escapeHtml(q.question_text)} (${escapeHtml(getTypeName(q.question_type))})</span>
-          <span>${accuracy}% إجابات صحيحة (${q.correct_count} / ${q.total_attempts})</span>
+  // Sort questions by accuracy percentage (highest to lowest, tie-break by attempts)
+  const sorted = [...questionStats].sort((a, b) => {
+    const accDiff = (Number(b.accuracy) || 0) - (Number(a.accuracy) || 0);
+    if (accDiff !== 0) return accDiff;
+    return (Number(b.total_attempts) || 0) - (Number(a.total_attempts) || 0);
+  });
+
+  const totalQuestions = sorted.length;
+  const totalAttempts = sorted.reduce((acc, q) => acc + (Number(q.total_attempts) || 0), 0);
+  const avgAccuracy = Math.round(sorted.reduce((acc, q) => acc + (Number(q.accuracy) || 0), 0) / totalQuestions);
+  const masteredCount = sorted.filter(q => (Number(q.accuracy) || 0) >= 80).length;
+  const needsFollowupCount = sorted.filter(q => (Number(q.accuracy) || 0) < 50).length;
+
+  const summaryHtml = `
+    <div class="qa-summary-strip">
+      <div class="qa-sum-main">
+        <span class="qa-sum-icon"><i data-lucide="bar-chart-2" style="width:18px; height:18px;"></i></span>
+        <div class="qa-sum-metric">
+          <small>متوسط الإجابات الصحيحة</small>
+          <strong><span class="qa-arrow-up">^</span> ${avgAccuracy}%</strong>
         </div>
-        <div class="acc-bar-wrap">
-          <div class="acc-bar-fill" style="width: ${accuracy}%;"></div>
+      </div>
+      <div class="qa-sum-stats">
+        <span class="qa-sum-item"><span class="qa-dot red"></span> ${needsFollowupCount} تحتاج متابعة</span>
+        <span class="qa-sum-item"><span class="qa-dot green"></span> ${masteredCount} أسئلة متقنة</span>
+        <span class="qa-sum-item muted">إجمالي المحاولات ${totalAttempts}</span>
+      </div>
+      <span class="qa-sum-count-pill">${totalQuestions} سؤالاً</span>
+    </div>
+  `;
+
+  const rowsHtml = sorted.map((q, i) => {
+    const accuracy = Math.max(0, Math.min(100, Number(q.accuracy) || 0));
+    const tone = accuracy >= 70 ? "high" : (accuracy >= 40 ? "mid" : "low");
+    const typeLabel = getTypeName(q.question_type);
+    const metaPill = q.exam_title ? `${typeLabel} • ${q.exam_title}` : typeLabel;
+
+    return `
+      <div class="qa-row-item">
+        <div class="qa-row-right">
+          <span class="qa-index-badge">${i + 1}</span>
+          <div class="qa-question-wrap">
+            <span class="qa-question-text">${escapeHtml(q.question_text)}</span>
+            <span class="qa-meta-pill">${escapeHtml(metaPill)}</span>
+          </div>
+        </div>
+        <div class="qa-row-left">
+          <div class="qa-bar-track">
+            <div class="qa-bar-fill ${tone}" style="width: ${accuracy}%;"></div>
+          </div>
+          <div class="qa-score-col">
+            <strong class="qa-pct ${tone}">${accuracy}%</strong>
+            <small class="qa-frac">(${q.correct_count} / ${q.total_attempts})</small>
+          </div>
         </div>
       </div>
     `;
   }).join("");
+
+  container.innerHTML = `${summaryHtml}<div class="qa-ranked-list">${rowsHtml}</div>`;
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    try { window.lucide.createIcons({ root: container }); } catch (e) {}
+  }
 }
 
 function toggleQuestionAccuracy() {
