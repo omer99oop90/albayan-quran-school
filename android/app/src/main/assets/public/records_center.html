@@ -6,142 +6,138 @@
   <title>مركز السجلات | مدرسة البيان لتعليم القرآن</title>
   <script src="theme-init.js?v=5.0"></script>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="records_center.css?v=3.0" />
+  <link rel="stylesheet" href="records_center.css?v=4.2" />
 </head>
 <body class="records-center-page">
   <div class="rc-shell">
-    <!-- Clean Top Header -->
+    <!-- Clean Minimal Top Header -->
     <header class="rc-topbar">
       <div class="rc-topbar-right">
-        <a href="more.html" class="rc-back-btn" title="العودة إلى المزيد" aria-label="العودة">
-          <i data-lucide="arrow-right" style="width:19px; height:19px;"></i>
-        </a>
         <div class="rc-title-group">
           <h1>
-            <i data-lucide="table-2" style="width:20px; height:20px; color:var(--rc-excel);"></i>
+            <i data-lucide="table-2" style="width:20px; height:20px; color:var(--rc-excel);" aria-hidden="true"></i>
             مركز السجلات
           </h1>
-          <p>استوديو تصميم السجلات بأسلوب إكسل وربطها بالحلقات</p>
         </div>
       </div>
 
       <div class="rc-topbar-actions">
-        <button type="button" class="rc-btn rc-btn-sm rc-btn-ghost" onclick="triggerImportTemplate()" aria-label="استيراد قالب سجل">
-          <i data-lucide="upload" style="width:14px; height:14px;" aria-hidden="true"></i>
-          <span>استيراد</span>
-        </button>
         <input type="file" id="rcImportInput" accept=".json,application/json" style="display:none;" onchange="handleImportTemplateFile(event)" />
-        <button type="button" class="rc-btn rc-btn-excel rc-btn-sm" id="rcNewRecordTopBtn" onclick="createNewBlankTemplate()">
-          <i data-lucide="plus" style="width:15px; height:15px;" aria-hidden="true"></i>
-          <span>سجل جديد</span>
-        </button>
-      </div>
-    </header>
-
-    <!-- 3 Clean Workspace Tabs -->
-    <nav class="rc-tabs" role="tablist" aria-label="أقسام مركز السجلات">
-      <button type="button" class="rc-tab-btn active" id="rcTabGallery" role="tab" aria-selected="true" onclick="switchRcTab('gallery')">
-        <i data-lucide="layout-grid" style="width:15px; height:15px;" aria-hidden="true"></i>
-        <span class="rc-tab-full">معرض السجلات</span>
-        <span class="rc-tab-short">السجلات</span>
-      </button>
-      <button type="button" class="rc-tab-btn" id="rcTabDesigner" role="tab" aria-selected="false" onclick="switchRcTab('designer')">
-        <i data-lucide="sheet" style="width:15px; height:15px;" aria-hidden="true"></i>
-        <span class="rc-tab-full">محرر إكسل</span>
-        <span class="rc-tab-short">المحرر</span>
-      </button>
-      <button type="button" class="rc-tab-btn" id="rcTabBindings" role="tab" aria-selected="false" onclick="switchRcTab('bindings')">
-        <i data-lucide="link-2" style="width:15px; height:15px;" aria-hidden="true"></i>
-        <span class="rc-tab-full">ربط الحلقات</span>
-        <span class="rc-tab-short">الحلقات</span>
-      </button>
-    </nav>
-
-    <!-- TAB 1: GALLERY -->
-    <section class="rc-panel active" id="rcPanelGallery">
-      <div class="rc-summary-strip">
-        <div class="rc-stat-card">
-          <div class="rc-stat-icon"><i data-lucide="layers" style="width:18px; height:18px;"></i></div>
-          <div class="rc-stat-meta">
-            <strong id="rcStatTemplatesCount">0</strong>
-            <span>قوالب السجلات</span>
-          </div>
-        </div>
-        <div class="rc-stat-card">
-          <div class="rc-stat-icon" style="background:var(--rc-excel-soft); color:var(--rc-excel);"><i data-lucide="book-open" style="width:18px; height:18px;"></i></div>
-          <div class="rc-stat-meta">
-            <strong id="rcStatCirclesCount">0</strong>
-            <span>إجمالي الحلقات</span>
-          </div>
-        </div>
-        <div class="rc-stat-card">
-          <div class="rc-stat-icon" style="background:rgba(124,58,237,0.12); color:#7c3aed;"><i data-lucide="link-2" style="width:18px; height:18px;"></i></div>
-          <div class="rc-stat-meta">
-            <strong id="rcStatBoundCount">0</strong>
-            <span>حلقات بسجل خاص</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="rc-gallery-grid" id="rcGalleryGrid"></div>
-    </section>
-
-    <!-- TAB 2: EXCEL SPREADSHEET STUDIO -->
-    <section class="rc-panel" id="rcPanelDesigner">
-      <div class="rc-excel-workbench">
-        <!-- Excel Top Ribbon (2 Clean Organized Rows) -->
-        <div class="rc-excel-ribbon">
-          <div class="rc-ribbon-identity">
-            <select id="rcDesignerTemplateSelect" class="rc-select rc-ribbon-select" onchange="selectTemplateForDesign(this.value)" aria-label="اختر السجل"></select>
-            <input type="text" id="rcEditName" class="rc-input rc-sheet-name-input" placeholder="اسم السجل…" autocomplete="off" oninput="onDesignerMetaChange()" aria-label="اسم السجل" />
-          </div>
-
-          <div class="rc-ribbon-actions">
-            <div class="rc-ribbon-tools">
-              <button type="button" class="rc-btn rc-btn-sm" onclick="insertExcelColumn()" title="إضافة عمود مخصص جديد">
-                <i data-lucide="plus" style="width:14px; height:14px; color:var(--rc-excel);" aria-hidden="true"></i>
-                <span>عمود</span>
-              </button>
-              <button type="button" class="rc-btn rc-btn-sm" id="rcToggleBlocksBtn" onclick="toggleStandardBlocksDrawer()" aria-expanded="false">
-                <i data-lucide="blocks" style="width:14px; height:14px;" aria-hidden="true"></i>
-                <span>حقول</span>
-              </button>
-              <button type="button" class="rc-btn rc-btn-sm" id="rcToggleSettingsBtn" onclick="toggleSheetSettingsDrawer()" aria-expanded="false">
-                <i data-lucide="sliders-horizontal" style="width:14px; height:14px;" aria-hidden="true"></i>
-                <span>إعدادات</span>
-              </button>
-            </div>
-            <button type="button" class="rc-btn rc-btn-excel rc-btn-sm rc-btn-save" onclick="saveCurrentDraftTemplate()">
-              <i data-lucide="save" style="width:14px; height:14px;" aria-hidden="true"></i>
-              <span>حفظ</span>
+        <div class="rc-dropdown-wrap" id="rcTopMenuWrap">
+          <button type="button" class="rc-btn rc-btn-sm rc-menu-trigger" id="rcTopMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="rcTopMenu" aria-label="إجراءات مركز السجلات" onclick="toggleTopActionsMenu(event)">
+            <i data-lucide="more-vertical" style="width:18px; height:18px;" aria-hidden="true"></i>
+          </button>
+          <div class="rc-dropdown-menu" id="rcTopMenu" role="menu">
+            <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); createNewBlankTemplate();">
+              <i data-lucide="plus" style="width:15px; height:15px; color:var(--rc-excel);" aria-hidden="true"></i>
+              <span>سجل جديد</span>
+            </button>
+            <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); triggerImportTemplate();">
+              <i data-lucide="upload" style="width:15px; height:15px;" aria-hidden="true"></i>
+              <span>استيراد سجل</span>
             </button>
           </div>
         </div>
+      </div>
+    </header>
 
-        <!-- Quick Standard Blocks Drawer -->
-        <div class="rc-blocks-drawer" id="rcBlocksDrawer">
-          <span style="font-size:12px; font-weight:800; color:var(--rc-primary);">إضافة حقل قياسي:</span>
-          <div id="rcQuickBlocks" style="display:flex; gap:6px; flex-wrap:wrap;"></div>
+    <!-- VIEW 1: MINIMAL RECORDS GALLERY -->
+    <section class="rc-panel active" id="rcPanelGallery" aria-label="قوالب السجلات">
+      <div class="rc-gallery-grid" id="rcGalleryGrid"></div>
+    </section>
+
+    <!-- VIEW 2: DIRECT MANIPULATION EXCEL EDITOR -->
+    <section class="rc-panel" id="rcPanelDesigner" aria-label="محرر السجل">
+      <div class="rc-excel-workbench">
+        <!-- Minimal Single-Row Editor Bar -->
+        <div class="rc-editor-topbar">
+          <div class="rc-editor-lead">
+            <button type="button" class="rc-icon-btn rc-designer-back-btn" onclick="switchRcTab('gallery')" title="العودة إلى السجلات" aria-label="العودة إلى السجلات">
+              <i data-lucide="arrow-right" style="width:17px; height:17px;" aria-hidden="true"></i>
+            </button>
+            <input type="text" id="rcEditName" class="rc-sheet-title-input" placeholder="اسم السجل…" autocomplete="off" oninput="onDesignerMetaChange(true)" aria-label="اسم السجل" />
+          </div>
+
+          <div class="rc-editor-trail">
+            <span class="rc-save-indicator is-saved" id="rcSaveIndicator" role="status" aria-live="polite" title="حالة الحفظ التلقائي">
+              <span class="rc-save-dot" aria-hidden="true"></span>
+              <span id="rcSaveText">تم الحفظ</span>
+            </span>
+
+            <div class="rc-undo-group" role="group" aria-label="التراجع والإعادة">
+              <button type="button" class="rc-icon-btn rc-editor-icon-btn" id="rcUndoBtn" onclick="undoEditorChange()" title="تراجع (Ctrl+Z)" aria-label="تراجع" disabled>
+                <i data-lucide="undo-2" style="width:15px; height:15px;" aria-hidden="true"></i>
+              </button>
+              <button type="button" class="rc-icon-btn rc-editor-icon-btn" id="rcRedoBtn" onclick="redoEditorChange()" title="إعادة (Ctrl+Y)" aria-label="إعادة" disabled>
+                <i data-lucide="redo-2" style="width:15px; height:15px;" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <div class="rc-dropdown-wrap" id="rcEditorMenuWrap">
+              <button type="button" class="rc-icon-btn rc-editor-icon-btn rc-menu-trigger-sm" id="rcEditorMenuBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="rcEditorMenu" aria-label="خيارات السجل" onclick="toggleEditorMenu(event)">
+                <i data-lucide="more-vertical" style="width:16px; height:16px;" aria-hidden="true"></i>
+              </button>
+              <div class="rc-dropdown-menu" id="rcEditorMenu" role="menu">
+                <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); insertExcelColumn();">
+                  <i data-lucide="columns-3" style="width:15px; height:15px; color:var(--rc-excel);" aria-hidden="true"></i>
+                  <span>إضافة عمود</span>
+                </button>
+                <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); addSampleExcelRow(true);">
+                  <i data-lucide="rows-3" style="width:15px; height:15px; color:var(--rc-excel);" aria-hidden="true"></i>
+                  <span>إضافة صف</span>
+                </button>
+                <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); toggleStandardBlocksDrawer();">
+                  <i data-lucide="blocks" style="width:15px; height:15px;" aria-hidden="true"></i>
+                  <span>حقول قياسية</span>
+                </button>
+                <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); toggleSheetSettingsDrawer();">
+                  <i data-lucide="sliders-horizontal" style="width:15px; height:15px;" aria-hidden="true"></i>
+                  <span>إعدادات السجل</span>
+                </button>
+                <div class="rc-dropdown-sep" role="separator"></div>
+                <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); openBindingsForCurrentDraft();">
+                  <i data-lucide="link-2" style="width:15px; height:15px;" aria-hidden="true"></i>
+                  <span>ربط الحلقات</span>
+                </button>
+                <button type="button" class="rc-dropdown-item" role="menuitem" onclick="closeAllMenus(); saveCurrentDraftTemplate();">
+                  <i data-lucide="save" style="width:15px; height:15px;" aria-hidden="true"></i>
+                  <span>حفظ الآن</span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <!-- Collapsible Sheet Settings Drawer -->
+        <!-- Contextual Selection Bar (HIDDEN by default; appears ONLY when a column or row(s) are selected) -->
+        <div class="rc-context-bar" id="rcContextBar" style="display:none;" role="region" aria-label="أدوات السياق"></div>
+
+        <!-- On-Demand Standard Blocks Strip (opened from editor menu only) -->
+        <div class="rc-blocks-drawer" id="rcBlocksDrawer">
+          <span class="rc-drawer-inline-title">حقول قياسية:</span>
+          <div id="rcQuickBlocks" class="rc-blocks-list"></div>
+          <button type="button" class="rc-icon-btn rc-drawer-close" onclick="toggleStandardBlocksDrawer(false)" aria-label="إغلاق">
+            <i data-lucide="x" style="width:14px; height:14px;" aria-hidden="true"></i>
+          </button>
+        </div>
+
+        <!-- On-Demand Sheet Settings Strip (opened from editor menu only) -->
         <div class="rc-settings-drawer" id="rcSettingsDrawer">
           <div class="rc-drawer-grid">
             <div class="rc-field rc-field-wide">
               <label for="rcEditDesc">وصف السجل</label>
-              <input type="text" id="rcEditDesc" class="rc-input" placeholder="وصف مختصر يوضح استخدام السجل…" autocomplete="off" oninput="onDesignerMetaChange()" />
+              <input type="text" id="rcEditDesc" class="rc-input" placeholder="وصف مختصر…" autocomplete="off" oninput="onDesignerMetaChange(true)" />
             </div>
             <div class="rc-field">
               <label for="rcEditPenalty">خصم الغياب/يوم</label>
-              <input type="number" id="rcEditPenalty" class="rc-input" step="0.25" min="0" max="10" inputmode="decimal" oninput="onDesignerMetaChange()" />
+              <input type="number" id="rcEditPenalty" class="rc-input" step="0.25" min="0" max="10" inputmode="decimal" oninput="onDesignerMetaChange(true)" />
             </div>
             <div class="rc-field">
               <label for="rcEditPass">حد النجاح (%)</label>
-              <input type="number" id="rcEditPass" class="rc-input" min="0" max="100" inputmode="numeric" oninput="onDesignerMetaChange()" />
+              <input type="number" id="rcEditPass" class="rc-input" min="0" max="100" inputmode="numeric" oninput="onDesignerMetaChange(true)" />
             </div>
             <div class="rc-field">
               <label for="rcEditExcellent">حد التميز (%)</label>
-              <input type="number" id="rcEditExcellent" class="rc-input" min="0" max="100" inputmode="numeric" oninput="onDesignerMetaChange()" />
+              <input type="number" id="rcEditExcellent" class="rc-input" min="0" max="100" inputmode="numeric" oninput="onDesignerMetaChange(true)" />
             </div>
             <div class="rc-field rc-field-swatches">
               <label>لون الهوية</label>
@@ -150,62 +146,57 @@
           </div>
           <div class="rc-toggles-row">
             <label class="rc-toggle-label">
-              <input type="checkbox" id="rcToggleTotal" onchange="onDesignerMetaChange()" />
+              <input type="checkbox" id="rcToggleTotal" onchange="onDesignerMetaChange(true)" />
               <span>إظهار المجموع</span>
             </label>
             <label class="rc-toggle-label">
-              <input type="checkbox" id="rcTogglePercent" onchange="onDesignerMetaChange()" />
+              <input type="checkbox" id="rcTogglePercent" onchange="onDesignerMetaChange(true)" />
               <span>إظهار النسبة (%)</span>
             </label>
             <label class="rc-toggle-label">
-              <input type="checkbox" id="rcToggleGradeBadge" onchange="onDesignerMetaChange()" />
-              <span>إظهار التقدير اللفظي</span>
+              <input type="checkbox" id="rcToggleGradeBadge" onchange="onDesignerMetaChange(true)" />
+              <span>إظهار التقدير</span>
             </label>
+            <button type="button" class="rc-btn rc-btn-sm rc-drawer-done-btn" onclick="toggleSheetSettingsDrawer(false)">تم</button>
           </div>
         </div>
 
-        <!-- Excel Formula / Active Column Bar (fx) -->
-        <div class="rc-fx-bar" id="rcFxBar"></div>
-
-        <!-- Interactive Excel Spreadsheet Viewport -->
+        <!-- Direct Manipulation Spreadsheet Workspace (Bottom status bar removed completely) -->
         <div class="rc-sheet-viewport" id="rcExcelViewport"></div>
-
-        <!-- Excel Status Bar -->
-        <div class="rc-excel-statusbar">
-          <div class="rc-status-pills">
-            <span class="rc-pill" id="rcDesignerTotalPill">المجموع: 200 درجة</span>
-            <span class="rc-pill" id="rcPreviewMetaPill">0 عمود</span>
-            <span class="rc-status-hint">اسحب الجدول يميناً ويساراً لعرض بقية الأعمدة، أو انقر على العمود لتعديله</span>
-          </div>
-          <button type="button" class="rc-btn rc-btn-sm" onclick="addSampleExcelRow()">
-            <i data-lucide="user-plus" style="width:13px; height:13px;" aria-hidden="true"></i>
-            <span>صف تجريبي</span>
-          </button>
-        </div>
       </div>
     </section>
+  </div>
 
-    <!-- TAB 3: CIRCLE BINDINGS -->
-    <section class="rc-panel" id="rcPanelBindings">
-      <div class="rc-card">
-        <div class="rc-bindings-toolbar">
-          <div class="rc-bindings-filters">
-            <select id="rcBindingTargetTemplate" class="rc-select" onchange="onBindingTargetTemplateChange()" aria-label="اختر السجل المستهدف"></select>
-            <input type="search" id="rcCirclesSearch" class="rc-input" placeholder="بحث عن حلقة أو معلم…" autocomplete="off" oninput="renderBindingsList()" aria-label="بحث في الحلقات" />
-          </div>
-          <div class="rc-bindings-actions">
+  <!-- Compact Modal: Bind Record Template to Circles (opened from card 3-dot menu) -->
+  <div id="rcBindingsModal" class="rc-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="rcBindingsModalTitle" style="display:none;" onclick="closeBindingsModal()">
+    <div class="rc-modal-card" onclick="event.stopPropagation()">
+      <div class="rc-modal-header">
+        <div style="min-width:0;">
+          <h2 id="rcBindingsModalTitle">ربط السجل بالحلقات</h2>
+          <p id="rcBindingsModalSubtitle"></p>
+        </div>
+        <button type="button" class="rc-icon-btn" onclick="closeBindingsModal()" aria-label="إغلاق">
+          <i data-lucide="x" style="width:17px; height:17px;" aria-hidden="true"></i>
+        </button>
+      </div>
+      <div class="rc-modal-body">
+        <div class="rc-modal-toolbar">
+          <input type="search" id="rcCirclesSearch" class="rc-input" placeholder="بحث عن حلقة أو معلم…" autocomplete="off" oninput="renderBindingsList()" aria-label="بحث في الحلقات" />
+          <div class="rc-modal-quick-btns">
             <button type="button" class="rc-btn rc-btn-sm" onclick="toggleSelectAllCircles(true)">تحديد الكل</button>
-            <button type="button" class="rc-btn rc-btn-sm" onclick="toggleSelectAllCircles(false)">إلغاء التحديد</button>
-            <button type="button" class="rc-btn rc-btn-excel rc-btn-sm rc-btn-save" onclick="saveBulkCircleBindings()">
-              <i data-lucide="check" style="width:14px; height:14px;" aria-hidden="true"></i>
-              <span>حفظ الربط</span>
-            </button>
+            <button type="button" class="rc-btn rc-btn-sm" onclick="toggleSelectAllCircles(false)">إلغاء</button>
           </div>
         </div>
-
-        <div class="rc-circles-list" id="rcCirclesList"></div>
+        <div class="rc-modal-circles-list" id="rcCirclesList"></div>
       </div>
-    </section>
+      <div class="rc-modal-footer">
+        <button type="button" class="rc-btn rc-btn-sm" onclick="closeBindingsModal()">إلغاء</button>
+        <button type="button" class="rc-btn rc-btn-excel rc-btn-sm rc-btn-save" onclick="saveBulkCircleBindings()">
+          <i data-lucide="check" style="width:14px; height:14px;" aria-hidden="true"></i>
+          <span>حفظ الربط</span>
+        </button>
+      </div>
+    </div>
   </div>
 
   <div id="rcToast" class="rc-toast" role="status" aria-live="polite"></div>
@@ -215,6 +206,6 @@
   <script src="firebase-client.js?v=5.0"></script>
   <script src="records_center_engine.js?v=1.0"></script>
   <script src="lucide.min.js"></script>
-  <script src="records_center.js?v=2.0"></script>
+  <script src="records_center.js?v=4.0"></script>
 </body>
 </html>
