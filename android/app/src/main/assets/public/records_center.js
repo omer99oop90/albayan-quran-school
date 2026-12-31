@@ -200,6 +200,8 @@
       }
       if (panel) panel.classList.toggle("active", isAct);
     });
+    document.body.classList.toggle("rc-mode-designer", tab === "designer");
+    document.body.classList.toggle("rc-mode-bindings", tab === "bindings");
     if (tab === "gallery") renderGallery();
     if (tab === "designer") renderDesigner();
     if (tab === "bindings") {
@@ -449,13 +451,21 @@
      -------------------------------------------------------------------------- */
   function toggleSheetSettingsDrawer() {
     const el = document.getElementById("rcSettingsDrawer");
-    if (el) el.classList.toggle("open");
+    const btn = document.getElementById("rcToggleSettingsBtn");
+    if (el) {
+      const open = el.classList.toggle("open");
+      if (btn) btn.setAttribute("aria-expanded", String(open));
+    }
   }
   window.toggleSheetSettingsDrawer = toggleSheetSettingsDrawer;
 
   function toggleStandardBlocksDrawer() {
     const el = document.getElementById("rcBlocksDrawer");
-    if (el) el.classList.toggle("open");
+    const btn = document.getElementById("rcToggleBlocksBtn");
+    if (el) {
+      const open = el.classList.toggle("open");
+      if (btn) btn.setAttribute("aria-expanded", String(open));
+    }
     renderQuickBlocks();
     refreshIcons();
   }
@@ -624,34 +634,38 @@
     let extraField = "";
     if (isGraded) {
       extraField = `
-        <input type="number" class="rc-input" style="width:82px;" min="1" max="500" value="${esc(col.maxMark != null ? col.maxMark : 20)}" title="الدرجة العظمى" placeholder="الدرجة" onchange="updateSelectedCol('maxMark', this.value)" />
+        <input type="number" class="rc-input rc-fx-extra" min="1" max="500" inputmode="decimal" value="${esc(col.maxMark != null ? col.maxMark : 20)}" title="الدرجة العظمى" placeholder="الدرجة" aria-label="الدرجة العظمى" onchange="updateSelectedCol('maxMark', this.value)" />
       `;
     } else if (col.type === "select") {
       extraField = `
-        <input type="text" class="rc-input" style="min-width:150px;" value="${esc((col.options || []).join(', '))}" title="الخيارات مفصولة بفاصلة" placeholder="ممتاز, جيد جداً, جيد" onchange="updateSelectedCol('options', this.value)" />
+        <input type="text" class="rc-input rc-fx-extra" value="${esc((col.options || []).join(', '))}" title="الخيارات مفصولة بفاصلة" placeholder="ممتاز, جيد…" aria-label="خيارات القائمة" onchange="updateSelectedCol('options', this.value)" />
       `;
     } else if (col.type === "number" || col.type === "auto_pages" || col.type === "absent_days") {
       extraField = `
-        <input type="text" class="rc-input" style="width:90px;" value="${esc(col.unit || '')}" title="الوحدة" placeholder="الوحدة (وجه)" onchange="updateSelectedCol('unit', this.value)" />
+        <input type="text" class="rc-input rc-fx-extra" value="${esc(col.unit || '')}" title="الوحدة" placeholder="الوحدة (وجه)" aria-label="الوحدة" onchange="updateSelectedCol('unit', this.value)" />
       `;
     }
 
     bar.innerHTML = `
-      <span class="rc-fx-tag" title="العمود المحدد">fx ${letter}</span>
-      <div class="rc-fx-fields">
-        <input type="text" class="rc-input" style="min-width:120px; max-width:170px;" value="${esc(col.label)}" placeholder="اسم العمود" oninput="updateSelectedCol('label', this.value, true)" />
-        <select class="rc-select" style="width:auto;" onchange="updateSelectedCol('type', this.value)" title="نوع العمود">${typeOpts}</select>
-        ${extraField}
-        <input type="text" class="rc-input" style="min-width:110px; max-width:150px;" value="${esc(col.group || '')}" placeholder="مجموعة (اختياري)" onchange="updateSelectedCol('group', this.value)" />
+      <div class="rc-fx-header-mobile">
+        <span class="rc-fx-tag" title="العمود المحدد">fx ${letter}</span>
+        <div class="rc-fx-tools">
+          <button type="button" class="rc-icon-btn" aria-label="تحريك لليمين" title="تحريك لليمين" ${selectedColIdx === 0 ? 'disabled' : ''} onclick="moveSelectedCol(-1)"><i data-lucide="chevron-right" style="width:15px;height:15px;" aria-hidden="true"></i></button>
+          <button type="button" class="rc-icon-btn" aria-label="تحريك لليسار" title="تحريك لليسار" ${selectedColIdx === draftTemplate.columns.length - 1 ? 'disabled' : ''} onclick="moveSelectedCol(1)"><i data-lucide="chevron-left" style="width:15px;height:15px;" aria-hidden="true"></i></button>
+          <button type="button" class="rc-icon-btn" aria-label="${col.enabled === false ? 'إظهار العمود' : 'إخفاء العمود'}" title="${col.enabled === false ? 'إظهار العمود' : 'إخفاء العمود'}" onclick="updateSelectedCol('enabled', ${col.enabled === false ? 'true' : 'false'})">
+            <i data-lucide="${col.enabled === false ? 'eye-off' : 'eye'}" style="width:14px;height:14px;" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="rc-icon-btn" aria-label="إدراج عمود بعده" title="إدراج عمود بعده" onclick="insertExcelColumn(${selectedColIdx})"><i data-lucide="plus" style="width:14px;height:14px;color:var(--rc-excel);" aria-hidden="true"></i></button>
+          <button type="button" class="rc-icon-btn danger" aria-label="حذف العمود" title="حذف العمود" onclick="deleteSelectedCol()"><i data-lucide="trash-2" style="width:14px;height:14px;" aria-hidden="true"></i></button>
+        </div>
       </div>
-      <div style="display:flex; align-items:center; gap:4px;">
-        <button type="button" class="rc-icon-btn" title="تحريك لليمين" ${selectedColIdx === 0 ? 'disabled' : ''} onclick="moveSelectedCol(-1)"><i data-lucide="chevron-right" style="width:15px;height:15px;"></i></button>
-        <button type="button" class="rc-icon-btn" title="تحريك لليسار" ${selectedColIdx === draftTemplate.columns.length - 1 ? 'disabled' : ''} onclick="moveSelectedCol(1)"><i data-lucide="chevron-left" style="width:15px;height:15px;"></i></button>
-        <button type="button" class="rc-icon-btn" title="${col.enabled === false ? 'إظهار العمود' : 'إخفاء العمود'}" onclick="updateSelectedCol('enabled', ${col.enabled === false ? 'true' : 'false'})">
-          <i data-lucide="${col.enabled === false ? 'eye-off' : 'eye'}" style="width:14px;height:14px;"></i>
-        </button>
-        <button type="button" class="rc-icon-btn" title="إدراج عمود بعده" onclick="insertExcelColumn(${selectedColIdx})"><i data-lucide="plus" style="width:14px;height:14px;color:var(--rc-excel);"></i></button>
-        <button type="button" class="rc-icon-btn danger" title="حذف العمود" onclick="deleteSelectedCol()"><i data-lucide="trash-2" style="width:14px;height:14px;"></i></button>
+      <div class="rc-fx-row-main">
+        <div class="rc-fx-fields">
+          <input type="text" class="rc-input rc-fx-name" value="${esc(col.label)}" placeholder="اسم العمود…" aria-label="اسم العمود" autocomplete="off" oninput="updateSelectedCol('label', this.value, true)" />
+          <select class="rc-select rc-fx-type" onchange="updateSelectedCol('type', this.value)" aria-label="نوع العمود" title="نوع العمود">${typeOpts}</select>
+          ${extraField}
+          <input type="text" class="rc-input rc-fx-group" value="${esc(col.group || '')}" placeholder="مجموعة (اختياري)…" aria-label="اسم المجموعة" autocomplete="off" onchange="updateSelectedCol('group', this.value)" />
+        </div>
       </div>
     `;
   }
@@ -852,7 +866,7 @@
     const hasGroups = cols.some(c => c.group);
 
     // 1. Excel Column Letters Row (A, B, C...)
-    let lettersHtml = `<th class="rc-row-corner"></th><th class="rc-col-fixed">A</th>`;
+    let lettersHtml = `<th class="rc-sticky-idx"></th><th class="rc-col-fixed rc-sticky-name">A</th>`;
     cols.forEach((c, idx) => {
       const selCls = idx === selectedColIdx ? "is-selected-col" : "";
       lettersHtml += `<th class="${selCls}" onclick="selectExcelColumn(${idx})">${excelColLetter(idx + 1)}</th>`;
@@ -863,37 +877,37 @@
     if (showGrade) lettersHtml += `<th>${excelColLetter(extraIdx++)}</th>`;
     lettersHtml += `<th class="rc-add-col-th" title="إضافة عمود جديد" onclick="insertExcelColumn()">+</th>`;
 
-    // 2. Optional Group Header Row
+    // 2. Optional Group Header Row (merge consecutive ungrouped columns cleanly — no blank grid noise!)
     let groupRowHtml = "";
     if (hasGroups) {
-      groupRowHtml = `<tr class="rc-excel-group-row"><th class="rc-row-corner"></th><th class="rc-col-fixed"></th>`;
+      groupRowHtml = `<tr class="rc-excel-group-row"><th class="rc-sticky-idx"></th><th class="rc-col-fixed rc-sticky-name"></th>`;
       for (let i = 0; i < cols.length; i++) {
         const g = cols[i].group || "";
+        let span = 1;
+        while (i + span < cols.length && (cols[i + span].group || "") === g) span++;
         if (g) {
-          let span = 1;
-          while (i + span < cols.length && (cols[i + span].group || "") === g) span++;
           groupRowHtml += `<th colspan="${span}" style="border-bottom:2px solid ${esc(draftTemplate.accentColor || '#15803d')};">${esc(g)}</th>`;
-          i += span - 1;
         } else {
-          groupRowHtml += `<th></th>`;
+          groupRowHtml += `<th colspan="${span}" style="color:var(--rc-muted); font-weight:700;">الأعمدة الأساسية</th>`;
         }
+        i += span - 1;
       }
-      if (showTotal) groupRowHtml += `<th></th>`;
-      if (showPct) groupRowHtml += `<th></th>`;
-      if (showGrade) groupRowHtml += `<th></th>`;
-      groupRowHtml += `<th></th></tr>`;
+      const summarySpan = (showTotal ? 1 : 0) + (showPct ? 1 : 0) + (showGrade ? 1 : 0) + 1;
+      if (summarySpan > 0) groupRowHtml += `<th colspan="${summarySpan}" style="color:var(--rc-muted); font-weight:700;">النتائج</th>`;
+      groupRowHtml += `</tr>`;
     }
 
     // 3. Editable Column Headers Row
-    let headHtml = `<th class="rc-row-corner">#</th><th class="rc-col-fixed" style="min-width:135px;">اسم الطالب</th>`;
+    let headHtml = `<th class="rc-sticky-idx">#</th><th class="rc-col-fixed rc-sticky-name">اسم الطالب</th>`;
     cols.forEach((c, idx) => {
       const selCls = idx === selectedColIdx ? "is-selected-col" : "";
       const disCls = c.enabled === false ? "is-disabled-col" : "";
+      const wideCls = (c.type === "surah_range" || c.type === "text") ? "rc-col-wide" : "";
       const subTxt = (c.type === "mark" || c.type === "auto_attendance")
         ? `الدرجة: ${c.maxMark || 20}`
         : (c.unit ? `الوحدة: ${c.unit}` : "");
       headHtml += `
-        <th class="${selCls} ${disCls}" onclick="selectExcelColumn(${idx})">
+        <th class="${selCls} ${disCls} ${wideCls}" onclick="selectExcelColumn(${idx})">
           <input type="text" class="rc-head-label-input" value="${esc(c.label)}" onclick="selectExcelColumn(${idx})" oninput="renameHeaderInline(${idx}, this.value)" aria-label="اسم العمود" />
           ${subTxt ? `<span class="rc-head-sub">${esc(subTxt)}</span>` : ""}
         </th>
@@ -907,8 +921,8 @@
     // 4. Interactive Sample Student Rows
     const bodyRowsHtml = sampleRows.map((row, rIdx) => {
       const calc = computeSampleRow(row);
-      let cellsHtml = `<td class="rc-row-num">${rIdx + 1}</td>`;
-      cellsHtml += `<td class="rc-cell"><input type="text" class="rc-cell-input rc-cell-name" value="${esc(row.name)}" oninput="onSampleCellEdit(${rIdx}, 'name', this.value, false)" /></td>`;
+      let cellsHtml = `<td class="rc-row-num rc-sticky-idx">${rIdx + 1}</td>`;
+      cellsHtml += `<td class="rc-cell rc-sticky-name"><input type="text" class="rc-cell-input rc-cell-name" value="${esc(row.name)}" aria-label="اسم الطالب" oninput="onSampleCellEdit(${rIdx}, 'name', this.value, false)" /></td>`;
 
       cols.forEach((c, cIdx) => {
         const selCls = cIdx === selectedColIdx ? "is-selected-col" : "";
@@ -947,9 +961,9 @@
     // 5. Summary / Average Row (Excel SUM/AVG Row)
     const emptyMiddle = cols.map(() => `<td></td>`).join("");
     const footerRow = `
-      <tr style="background:var(--rc-excel-header); font-weight:900;">
-        <td class="rc-row-num">Σ</td>
-        <td class="rc-cell-name" style="color:var(--rc-excel);">متوسط العينة (تلقائي)</td>
+      <tr class="rc-excel-summary-row">
+        <td class="rc-row-num rc-sticky-idx">Σ</td>
+        <td class="rc-cell-name rc-sticky-name" style="color:var(--rc-excel);">المتوسط</td>
         ${emptyMiddle}
         ${showTotal ? `<td class="rc-cell-formula" id="rc-avg-tot" style="color:var(--rc-excel);"></td>` : ""}
         ${showPct ? `<td class="rc-cell-formula" id="rc-avg-pct" style="color:var(--rc-excel);"></td>` : ""}

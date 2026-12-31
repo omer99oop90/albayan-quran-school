@@ -77,10 +77,358 @@ document.addEventListener("DOMContentLoaded", () => {
     try { initMobileSidebar(); } catch (e) {}
   }
   // Run immediately and concurrently for instant zero-latency UI rendering
+  loadCirclesForExams().catch(e => console.error("loadCirclesForExams error:", e));
   loadExams().catch(e => console.error("loadExams error:", e));
   checkAuth().catch(e => console.error("checkAuth error:", e));
   loadQuestionsPreview().catch(e => console.error("loadQuestionsPreview error:", e));
 });
+
+/* =========================================================
+   Per-Circle Exam Assignment Helpers
+========================================================= */
+window.availableCirclesForExams = [];
+window.allLoadedExamsCache = [];
+
+function normalizeCircleIdAdmin(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === "") return "";
+  return String(rawVal).replace(/^circles_/i, "").trim();
+}
+
+function getDeletedCircleIdsSetAdmin() {
+  const set = new Set();
+  try {
+    const raw = localStorage.getItem("deleted_circles");
+    if (raw) {
+      const arr = JSON.parse(raw);
+      if (Array.isArray(arr)) arr.forEach(id => set.add(normalizeCircleIdAdmin(id)));
+    }
+  } catch (e) {}
+  return set;
+}
+
+async function loadCirclesForExams() {
+  const deletedSet = getDeletedCircleIdsSetAdmin();
+  const dedup = new Map();
+
+  const registerList = (list) => {
+    if (!Array.isArray(list)) return;
+    list.forEach(c => {
+      if (!c || typeof c !== "object" || c.is_deleted === 1 || c.is_deleted === true) return;
+      const cid = normalizeCircleIdAdmin(c.id !== undefined ? c.id : c.local_id);
+      const name = String(c.name || "").trim();
+      if (!cid || !name || deletedSet.has(cid)) return;
+      if (!dedup.has(cid)) dedup.set(cid, { id: cid, name });
+    });
+  };
+
+  // 1. Instant local sources
+  try {
+    const raw = localStorage.getItem("albayan_cached_circles") || localStorage.getItem("cached_circles_list");
+    if (raw) registerList(JSON.parse(raw));
+  } catch (e) {}
+
+  if (dedup.size === 0 && window.AlbayanLocalDB && typeof window.AlbayanLocalDB.getLocalCircles === "function") {
+    try { registerList(await window.AlbayanLocalDB.getLocalCircles()); } catch (e) {}
+  }
+
+  if (dedup.size > 0) {
+    window.availableCirclesForExams = Array.from(dedup.values());
+    populateExamsCircleFilterSelect();
+  }
+
+  // 2. Refresh from cloud
+  try {
+    if (window.CirclesService && typeof window.CirclesService.fetchCircles === "function") {
+      const res = await window.CirclesService.fetchCircles();
+      if (res && Array.isArray(res.circles)) {
+        dedup.clear();
+        registerList(res.circles);
+      }
+    } else {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 3500);
+      const fbRes = await fetch(`${getAdminFbBase()}/circles.json?_cb=${Date.now()}`, { signal: controller.signal });
+      clearTimeout(timeoutId);
+      if (fbRes.ok) {
+        const fbData = await fbRes.json();
+        if (fbData && typeof fbData === "object") {
+          const arr = Array.isArray(fbData)
+            ? fbData.map((v, i) => (v && typeof v === "object" ? { ...v, id: v.id !== undefined ? v.id : i } : null)).filter(Boolean)
+            : Object.entries(fbData).map(([k, v]) => (v && typeof v === "object" ? { ...v, id: v.id !== undefined ? v.id : k } : null)).filter(Boolean);
+          dedup.clear();
+          registerList(arr);
+        }
+      }
+    }
+  } catch (e) {}
+
+  window.availableCirclesForExams = Array.from(dedup.values());
+  populateExamsCircleFilterSelect();
+
+  if (window.allLoadedExamsCache.length > 0) {
+    renderExamsCards(window.allLoadedExamsCache);
+  }
+  return window.availableCirclesForExams;
+}
+
+function populateExamsCircleFilterSelect() {
+  const sel = document.getElementById("examsCircleFilter");
+  if (!sel) return;
+  const currentVal = sel.value || "__all__";
+  let html = `
+    <option value="__all__">جميع الاختبارات</option>
+    <option value="__global__">عامة (لجميع الحلقات)</option>
+    <option value="__custom__">مخصصة لحلقات محددة</option>
+  `;
+  (window.availableCirclesForExams || []).forEach(c => {
+    html += `<option value="circle:${escapeHtml(c.id)}">حلقة: ${escapeHtml(c.name)}</option>`;
+  });
+  sel.innerHTML = html;
+  if (Array.from(sel.options).some(o => o.value === currentVal)) {
+    sel.value = currentVal;
+  } else {
+    sel.value = "__all__";
+  }
+}
+
+function onExamsCircleFilterChange() {
+  renderExamsCards(window.allLoadedExamsCache || []);
+}
+
+function getExamScopeInfo(ex) {
+  const rawIds = ex && Array.isArray(ex.target_circle_ids) ? ex.target_circle_ids : [];
+  const cleanIds = rawIds.map(id => normalizeCircleIdAdmin(id)).filter(Boolean);
+  const isCustom = ex && (ex.target_scope === "circles" || cleanIds.length > 0) && cleanIds.length > 0;
+  if (!isCustom) {
+    return { scope: "all", ids: [], names: [], label: "جميع الحلقات", title: "متاح لجميع الحلقات القرآنية" };
+  }
+  const circleLookup = new Map((window.availableCirclesForExams || []).map(c => [String(c.id), c.name]));
+  const storedNames = Array.isArray(ex.target_circle_names) ? ex.target_circle_names : [];
+  const names = cleanIds.map((cid, idx) => circleLookup.get(cid) || storedNames[idx] || `حلقة #${cid}`);
+  const shortLabel = names.length === 1
+    ? `مخصص: ${names[0]}`
+    : `مخصص: ${names[0]} (+${names.length - 1})`;
+  return {
+    scope: "circles",
+    ids: cleanIds,
+    names,
+    label: shortLabel,
+    title: `مخصص لـ: ${names.join("، ")}`
+  };
+}
+
+function updateTargetCirclesCount(prefix) {
+  const badge = document.getElementById(`${prefix}SelectedCount`);
+  if (!badge) return;
+  const total = document.querySelectorAll(`input[name="${prefix}TargetCircle"]`).length;
+  const checked = document.querySelectorAll(`input[name="${prefix}TargetCircle"]:checked`).length;
+  badge.textContent = total > 0 ? `${checked} من ${total}` : `${checked} محدد`;
+  badge.classList.toggle("has-selection", checked > 0);
+}
+
+function renderTargetCirclesChips(prefix, selectedIds = []) {
+  const listEl = document.getElementById(`${prefix}TargetCirclesList`);
+  if (!listEl) return;
+  const selectedSet = new Set((selectedIds || []).map(id => normalizeCircleIdAdmin(id)).filter(Boolean));
+  const circles = window.availableCirclesForExams || [];
+
+  if (circles.length === 0) {
+    listEl.innerHTML = `<span class="target-circles-empty">لا توجد حلقات مسجلة حالياً.</span>`;
+    updateTargetCirclesCount(prefix);
+    return;
+  }
+
+  listEl.innerHTML = circles.map(c => {
+    const cid = String(c.id);
+    const checked = selectedSet.has(cid);
+    return `
+      <label class="circle-scope-chip ${checked ? "checked" : ""}" data-circle-chip="${prefix}">
+        <input type="checkbox" name="${prefix}TargetCircle" value="${escapeHtml(cid)}" ${checked ? "checked" : ""} onchange="this.closest('.circle-scope-chip').classList.toggle('checked', this.checked); updateTargetCirclesCount('${prefix}');">
+        <span>${escapeHtml(c.name)}</span>
+      </label>
+    `;
+  }).join("");
+  updateTargetCirclesCount(prefix);
+}
+
+function setTargetScopeUI(prefix, scope = "all", selectedIds = null) {
+  const normalizedScope = scope === "circles" ? "circles" : "all";
+  const hiddenInput = document.getElementById(`${prefix}TargetScope`);
+  const allBtn = document.getElementById(`${prefix}ScopeAllBtn`);
+  const circlesBtn = document.getElementById(`${prefix}ScopeCirclesBtn`);
+  const wrap = document.getElementById(`${prefix}TargetCirclesWrap`);
+
+  if (hiddenInput) hiddenInput.value = normalizedScope;
+  if (allBtn) allBtn.classList.toggle("active", normalizedScope === "all");
+  if (circlesBtn) circlesBtn.classList.toggle("active", normalizedScope === "circles");
+  if (wrap) wrap.style.display = normalizedScope === "circles" ? "block" : "none";
+
+  if (normalizedScope === "circles") {
+    let idsToUse = selectedIds;
+    if (idsToUse === null) {
+      idsToUse = Array.from(document.querySelectorAll(`input[name="${prefix}TargetCircle"]:checked`)).map(el => el.value);
+    }
+    renderTargetCirclesChips(prefix, idsToUse || []);
+  }
+}
+
+function toggleAllTargetCircles(prefix, checkAll) {
+  document.querySelectorAll(`input[name="${prefix}TargetCircle"]`).forEach(cb => {
+    cb.checked = !!checkAll;
+    const chip = cb.closest(".circle-scope-chip");
+    if (chip) chip.classList.toggle("checked", !!checkAll);
+  });
+  updateTargetCirclesCount(prefix);
+}
+
+function resolveTargetCirclesFromForm(prefix) {
+  const scope = document.getElementById(`${prefix}TargetScope`)?.value === "circles" ? "circles" : "all";
+  if (scope !== "circles") {
+    return { target_scope: "all", target_circle_ids: [], target_circle_names: [] };
+  }
+  const checkedBoxes = Array.from(document.querySelectorAll(`input[name="${prefix}TargetCircle"]:checked`));
+  const ids = checkedBoxes.map(cb => normalizeCircleIdAdmin(cb.value)).filter(Boolean);
+  const circleLookup = new Map((window.availableCirclesForExams || []).map(c => [String(c.id), c.name]));
+  const names = ids.map(cid => circleLookup.get(cid) || `حلقة #${cid}`);
+  return {
+    target_scope: ids.length > 0 ? "circles" : "all",
+    target_circle_ids: ids,
+    target_circle_names: names
+  };
+}
+
+function findExamInCache(examId) {
+  const target = String(examId).replace(/^exams_/i, "");
+  return (window.allLoadedExamsCache || []).find(ex =>
+    ex && (String(ex.id).replace(/^exams_/i, "") === target || String(ex.local_id).replace(/^exams_/i, "") === target)
+  ) || null;
+}
+
+async function openAssignCirclesModal(examId) {
+  document.querySelectorAll(".exam-dropdown-menu").forEach(m => m.classList.remove("show"));
+  await loadCirclesForExams();
+  const ex = findExamInCache(examId);
+  if (!ex) {
+    showAlert("تعذر العثور على بيانات الاختبار.", false);
+    return;
+  }
+  document.getElementById("assignExamId").value = ex.id;
+  const sub = document.getElementById("assignModalExamSubtitle");
+  if (sub) sub.textContent = ex.title || "اختبار";
+  const scopeInfo = getExamScopeInfo(ex);
+  setTargetScopeUI("assign", scopeInfo.scope, scopeInfo.ids);
+  const modal = document.getElementById("assignCirclesModal");
+  if (modal) modal.style.display = "flex";
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    try { window.lucide.createIcons({ root: modal }); } catch (e) {}
+  }
+}
+
+async function saveQuickCircleAssignment(e) {
+  if (e && e.preventDefault) e.preventDefault();
+  const examId = document.getElementById("assignExamId")?.value;
+  if (!examId) return;
+
+  const target = resolveTargetCirclesFromForm("assign");
+  const rawScope = document.getElementById("assignTargetScope")?.value;
+  if (rawScope === "circles" && target.target_circle_ids.length === 0) {
+    showAlert("يرجى اختيار حلقة واحدة على الأقل أو اختيار «جميع الحلقات».", false);
+    return;
+  }
+
+  const ok = await persistExamMetadataPatch(examId, {
+    ...target,
+    updated_at: new Date().toISOString()
+  });
+
+  closeModal("assignCirclesModal");
+  if (ok) {
+    const scopeLabel = target.target_scope === "circles"
+      ? `تم تخصيص الاختبار لـ: ${target.target_circle_names.join("، ")} ✓`
+      : "تم تعيين الاختبار ليكون عاماً لجميع الحلقات ✓";
+    showAlert(scopeLabel, true);
+    await loadExams();
+  } else {
+    showAlert("تعذر حفظ تخصيص الحلقات.", false);
+  }
+}
+
+async function persistExamMetadataPatch(examId, patchObj) {
+  const cleanId = String(examId).replace(/^exams_/i, "");
+  let serverOk = false;
+
+  // Update local cache immediately for instant UI response
+  if (Array.isArray(window.allLoadedExamsCache)) {
+    window.allLoadedExamsCache = window.allLoadedExamsCache.map(ex => {
+      if (ex && String(ex.id).replace(/^exams_/i, "") === cleanId) {
+        return { ...ex, ...patchObj };
+      }
+      return ex;
+    });
+    try { localStorage.setItem("cached_exams_list", JSON.stringify(window.allLoadedExamsCache)); } catch (e) {}
+  }
+
+  try {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 1200);
+    const res = await fetch(`/api/exams/${cleanId}`, {
+      method: "PUT",
+      headers: csrfHeaders(),
+      body: JSON.stringify(patchObj),
+      signal: controller.signal
+    });
+    clearTimeout(timeoutId);
+    if (res.ok) serverOk = true;
+  } catch (e) {}
+
+  try {
+    const fbBase = getAdminFbBase();
+    const [r1, r2] = await Promise.all([
+      fetch(`${fbBase}/exams/${cleanId}.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchObj)
+      }).catch(() => null),
+      fetch(`${fbBase}/exams/exams_${cleanId}.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patchObj)
+      }).catch(() => null)
+    ]);
+
+    // Sync active_exam & settings if this exam is currently active
+    try {
+      const sRes = await fetch(`${fbBase}/settings.json`);
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (sData && String(sData.active_exam_id).replace(/^exams_/i, "") === cleanId) {
+          const settingsPatch = {};
+          if (patchObj.title !== undefined) settingsPatch.exam_title = patchObj.title;
+          if (patchObj.duration_minutes !== undefined) settingsPatch.duration_minutes = patchObj.duration_minutes;
+          if (patchObj.target_scope !== undefined) settingsPatch.target_scope = patchObj.target_scope;
+          if (patchObj.target_circle_ids !== undefined) settingsPatch.target_circle_ids = patchObj.target_circle_ids;
+          if (patchObj.target_circle_names !== undefined) settingsPatch.target_circle_names = patchObj.target_circle_names;
+          await Promise.all([
+            fetch(`${fbBase}/settings.json`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(settingsPatch)
+            }).catch(() => null),
+            fetch(`${fbBase}/active_exam.json`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(patchObj)
+            }).catch(() => null)
+          ]);
+        }
+      }
+    } catch (e) {}
+
+    return Boolean(serverOk || (r1 && r1.ok) || (r2 && r2.ok));
+  } catch (e) {
+    return serverOk;
+  }
+}
 
 async function checkAuth() {
   const isStandalone = window.IS_CAPACITOR_APP || window.location.protocol === 'file:' || (window.location.hostname === 'localhost' && (!window.location.port || window.location.port === '80'));
@@ -176,6 +524,7 @@ function closeModal(modalId) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     closeModal("createExamModal");
+    closeModal("assignCirclesModal");
   }
 });
 
@@ -320,6 +669,7 @@ function renderExamsCards(exams) {
   try {
     const rawList = Array.isArray(exams) ? exams : [];
     const validExams = rawList.filter(e => e && typeof e === "object" && e.id !== undefined && e.id !== null);
+    window.allLoadedExamsCache = validExams;
 
     const kpiTotal = document.getElementById("kpiTotalExams");
     const kpiTitle = document.getElementById("kpiActiveExamTitle");
@@ -336,23 +686,32 @@ function renderExamsCards(exams) {
       return;
     }
 
-    const activeExam = validExams.find(e => Number(e.is_active) === 1);
+    const openExams = validExams.filter(e => Number(e.is_active) === 1);
+    const activeExam = openExams[0] || null;
     const soonExam = validExams.find(e => Number(e.is_active) === 2);
 
-    if (activeExam) {
+    if (openExams.length > 1) {
+      const namesList = openExams.map(e => e.title || "اختبار").join(" | ");
+      if (kpiTitle) {
+        kpiTitle.innerHTML = `<span class="kpi-status-badge">🟢 ${openExams.length}</span> نشطة`;
+        kpiTitle.title = namesList;
+      }
+      if (kpiDuration) kpiDuration.textContent = `${activeExam.duration_minutes || 20} دقيقة`;
+      if (kpiQuestions) kpiQuestions.textContent = `${activeExam.question_count || (Array.isArray(activeExam.questions) ? activeExam.questions.length : 0)} أسئلة`;
+    } else if (activeExam) {
       if (kpiTitle) {
         kpiTitle.innerHTML = `<span class="kpi-status-badge">🟢 مفتوح</span> ${escapeHtml(activeExam.title || 'اختبار')}`;
         kpiTitle.title = activeExam.title || '';
       }
       if (kpiDuration) kpiDuration.textContent = `${activeExam.duration_minutes || 20} دقيقة`;
-      if (kpiQuestions) kpiQuestions.textContent = `${activeExam.question_count || 0} أسئلة`;
+      if (kpiQuestions) kpiQuestions.textContent = `${activeExam.question_count || (Array.isArray(activeExam.questions) ? activeExam.questions.length : 0)} أسئلة`;
     } else if (soonExam) {
       if (kpiTitle) {
         kpiTitle.innerHTML = `<span class="kpi-status-badge" style="background:#fef3c7; color:#b45309;">🟡 قريباً</span> ${escapeHtml(soonExam.title || 'اختبار')}`;
         kpiTitle.title = soonExam.title || '';
       }
       if (kpiDuration) kpiDuration.textContent = `${soonExam.duration_minutes || 20} دقيقة`;
-      if (kpiQuestions) kpiQuestions.textContent = `${soonExam.question_count || 0} أسئلة`;
+      if (kpiQuestions) kpiQuestions.textContent = `${soonExam.question_count || (Array.isArray(soonExam.questions) ? soonExam.questions.length : 0)} أسئلة`;
     } else {
       if (kpiTitle) {
         kpiTitle.innerHTML = `<span style="color:var(--admin-text-muted);">لا يوجد اختبار نشط</span>`;
@@ -360,6 +719,24 @@ function renderExamsCards(exams) {
       }
       if (kpiDuration) kpiDuration.textContent = "—";
       if (kpiQuestions) kpiQuestions.textContent = "—";
+    }
+
+    // Apply circle filter
+    const filterVal = document.getElementById("examsCircleFilter")?.value || "__all__";
+    const displayedExams = validExams.filter(ex => {
+      const scopeInfo = getExamScopeInfo(ex);
+      if (filterVal === "__global__") return scopeInfo.scope === "all";
+      if (filterVal === "__custom__") return scopeInfo.scope === "circles";
+      if (filterVal.startsWith("circle:")) {
+        const cid = filterVal.slice("circle:".length);
+        return scopeInfo.scope === "all" || scopeInfo.ids.includes(cid);
+      }
+      return true;
+    });
+
+    if (displayedExams.length === 0) {
+      container.innerHTML = `<div class="loading-box" style="grid-column:1/-1;">لا توجد اختبارات مطابقة لخيار التصفية المحدد.</div>`;
+      return;
     }
 
     const svgLockIcon = `<svg class="lock-svg" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -405,16 +782,19 @@ function renderExamsCards(exams) {
       <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path>
     </svg>`;
 
-    container.innerHTML = validExams.map(ex => {
+    const svgGlobeIcon = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>`;
+    const svgUsersIcon = `<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M22 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path></svg>`;
+
+    container.innerHTML = displayedExams.map(ex => {
       const eid = ex.id;
       const titleStr = String(ex.title || "اختبار بدون عنوان");
       const durationNum = Number(ex.duration_minutes) || 20;
       const statusNum = Number(ex.is_active) || 0;
-      const qCount = Number(ex.question_count) || 0;
+      const qCount = Number(ex.question_count) || (Array.isArray(ex.questions) ? ex.questions.length : 0);
+      const scopeInfo = getExamScopeInfo(ex);
 
       const isOpen = statusNum === 1;
       const isSoon = statusNum === 2;
-      const isClosed = statusNum === 0;
 
       let badgeClass = "status-closed";
       let badgeIcon = svgLockIcon;
@@ -430,7 +810,7 @@ function renderExamsCards(exams) {
         badgeText = "قريبًا";
       }
 
-      const escapedTitle = titleStr.replace(/'/g, "\\'").replace(/"/g, "&quot;");
+      const escapedTitle = titleStr.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/"/g, "&quot;");
       const displayTitle = escapeHtml(titleStr);
 
       return `
@@ -459,6 +839,10 @@ function renderExamsCards(exams) {
                     </svg>
                   </button>
                   <div id="examDropdown-${eid}" class="exam-dropdown-menu">
+                    <button type="button" class="dropdown-item" onclick="openAssignCirclesModal('${eid}')">
+                      ${svgUsersIcon}
+                      <span>تخصيص الحلقات</span>
+                    </button>
                     <a href="analytics.html?exam_id=${eid}" class="dropdown-item">
                       <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
                       <span>الإحصائيات والنتائج</span>
@@ -473,6 +857,12 @@ function renderExamsCards(exams) {
 
               <h3 class="exam-title-text" title="${displayTitle}">${displayTitle}</h3>
               <p class="subtitle">اختبر معلوماتك في القرآن الكريم والتربية الإسلامية</p>
+              <div class="exam-scope-row">
+                <button type="button" class="exam-scope-badge ${scopeInfo.scope === 'circles' ? 'is-custom' : 'is-all'}" title="${escapeHtml(scopeInfo.title)}" onclick="openAssignCirclesModal('${eid}')" style="cursor:pointer;">
+                  ${scopeInfo.scope === 'circles' ? svgUsersIcon : svgGlobeIcon}
+                  <span>${escapeHtml(scopeInfo.label)}</span>
+                </button>
+              </div>
             </div>
           </section>
 
@@ -503,7 +893,7 @@ function renderExamsCards(exams) {
             </div>
 
             <div class="options">
-              <button type="button" class="option ${isClosed ? 'selected' : ''}" onclick="setExamStatus('${eid}', 0)" title="إغلاق الاختبار">
+              <button type="button" class="option ${!isOpen && !isSoon ? 'selected' : ''}" onclick="setExamStatus('${eid}', 0)" title="إغلاق الاختبار">
                 <span>مغلق</span>
                 <span class="option-icon lock-option">${svgLockIcon}</span>
               </button>
@@ -511,7 +901,7 @@ function renderExamsCards(exams) {
                 <span>قريبًا</span>
                 <span class="option-icon">${svgClockIcon}</span>
               </button>
-              <button type="button" class="option ${isOpen ? 'selected' : ''}" onclick="setExamStatus('${eid}', 1)" title="تفعيل الاختبار ليصبح مفتوحاً ومتاحاً للطلاب">
+              <button type="button" class="option ${isOpen ? 'selected' : ''}" onclick="setExamStatus('${eid}', 1)" title="تفعيل الاختبار ليصبح مفتوحاً ومتاحاً للحلقات المستهدفة">
                 <span>مفتوح</span>
                 <span class="option-icon">${svgPlayIcon}</span>
               </button>
@@ -569,19 +959,35 @@ window.toggleExamDropdown = toggleExamDropdown;
 function openCreateExamModal() {
   document.getElementById("newExamTitle").value = "";
   document.getElementById("newExamDuration").value = "20";
-  document.getElementById("createExamModal").style.display = "flex";
+  setTargetScopeUI("new", "all", []);
+  loadCirclesForExams().then(() => {
+    if (document.getElementById("newTargetScope")?.value === "circles") {
+      renderTargetCirclesChips("new", []);
+    }
+  }).catch(() => {});
+  const modal = document.getElementById("createExamModal");
+  modal.style.display = "flex";
+  if (window.lucide && typeof window.lucide.createIcons === "function") {
+    try { window.lucide.createIcons({ root: modal }); } catch (e) {}
+  }
 }
 
 async function saveNewExam(e) {
   e.preventDefault();
   const title = document.getElementById("newExamTitle").value.trim();
   const duration_minutes = parseInt(document.getElementById("newExamDuration").value, 10) || 20;
+  const target = resolveTargetCirclesFromForm("new");
+
+  if (document.getElementById("newTargetScope")?.value === "circles" && target.target_circle_ids.length === 0) {
+    showAlert("يرجى اختيار حلقة واحدة على الأقل أو اختيار «جميع الحلقات».", false);
+    return;
+  }
 
   try {
     const res = await fetch("/api/exams", {
       method: "POST",
       headers: csrfHeaders(),
-      body: JSON.stringify({ title, duration_minutes })
+      body: JSON.stringify({ title, duration_minutes, ...target })
     });
     const data = await res.json();
     if (res.ok && data.success) {
@@ -603,7 +1009,9 @@ async function saveNewExam(e) {
       duration_minutes: duration_minutes,
       is_active: 0,
       questions: [],
-      created_at: new Date().toISOString().replace('T', ' ').substring(0, 19)
+      ...target,
+      created_at: new Date().toISOString().replace('T', ' ').substring(0, 19),
+      updated_at: new Date().toISOString()
     };
     const fbBase = getAdminFbBase();
     await Promise.all([
@@ -620,7 +1028,10 @@ async function saveNewExam(e) {
     ]);
     closeModal("createExamModal");
     await loadExams();
-    showAlert("تم إنشاء الاختبار بنجاح في السحابة.", true);
+    const okMsg = target.target_scope === "circles"
+      ? `تم إنشاء الاختبار وتخصيصه لـ (${target.target_circle_names.join("، ")}) بنجاح.`
+      : "تم إنشاء الاختبار بنجاح في السحابة.";
+    showAlert(okMsg, true);
   } catch (err) {
     showAlert("تعذر حفظ الاختبار في قاعدة البيانات السحابية.", false);
   }
@@ -641,119 +1052,99 @@ async function setExamStatus(examId, statusCode) {
     }
   } catch (err) {}
 
-  // Direct Serverless Firebase synchronization
+  // Direct Serverless Firebase synchronization (supports multiple concurrent circle-scoped exams!)
   try {
     const fbBase = getAdminFbBase();
-    
-    // 1. Fetch current exams to update active flags across all exams
+    const cleanTargetId = String(examId).replace(/^exams_/i, "");
+
+    // 1. Fetch current exams to inspect scopes & statuses
     let allExams = {};
     try {
-      const eRes = await fetch(`${fbBase}/exams.json`);
+      const eRes = await fetch(`${fbBase}/exams.json?_cb=${Date.now()}`);
       if (eRes.ok) allExams = await eRes.json() || {};
     } catch(e) {}
 
-    let targetExam = null;
+    const cachedTarget = findExamInCache(cleanTargetId);
+    let targetExam = cachedTarget ? { ...cachedTarget } : null;
+    const nowIso = new Date().toISOString();
     const patchPromises = [];
+    const effectiveExamsById = new Map();
 
-    // Find target exam and set others inactive if activating
+    // First pass: locate target exam and build deduplicated exam map
     Object.entries(allExams).forEach(([k, ex]) => {
       if (!ex || typeof ex !== "object") return;
-      const isTarget = String(ex.id) === String(examId) || String(ex.local_id) === String(examId) || k === String(examId) || k === `exams_${examId}`;
+      const kClean = String(ex.id !== undefined ? ex.id : (ex.local_id !== undefined ? ex.local_id : k)).replace(/^exams_/i, "");
+      effectiveExamsById.set(kClean, { ...(effectiveExamsById.get(kClean) || {}), ...ex, id: ex.id !== undefined ? ex.id : kClean });
+      const isTarget = kClean === cleanTargetId || k === String(examId) || k === `exams_${cleanTargetId}`;
       if (isTarget) {
-        targetExam = { ...ex, id: examId, is_active: statusCode };
-        patchPromises.push(
-          fetch(`${fbBase}/exams/${k}.json`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ is_active: statusCode })
-          }).catch(() => null)
-        );
-      } else if (statusCode === 1 && (ex.is_active === 1 || ex.is_active === "1")) {
-        patchPromises.push(
-          fetch(`${fbBase}/exams/${k}.json`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ is_active: 0 })
-          }).catch(() => null)
-        );
+        targetExam = { ...(targetExam || {}), ...ex, id: examId, is_active: statusCode, updated_at: nowIso };
       }
     });
 
-    // Also explicitly ensure both key patterns are patched
+    const targetScopeInfo = getExamScopeInfo(targetExam || {});
+    const isTargetGlobal = targetScopeInfo.scope === "all";
+
+    // Second pass: patch target status; if opening a GLOBAL exam, close only other GLOBAL exams
+    // (circle-specific exams stay open independently for their own circles!)
+    Object.entries(allExams).forEach(([k, ex]) => {
+      if (!ex || typeof ex !== "object") return;
+      const kClean = String(ex.id !== undefined ? ex.id : (ex.local_id !== undefined ? ex.local_id : k)).replace(/^exams_/i, "");
+      const isTarget = kClean === cleanTargetId || k === String(examId) || k === `exams_${cleanTargetId}`;
+
+      if (isTarget) {
+        patchPromises.push(
+          fetch(`${fbBase}/exams/${k}.json`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ is_active: statusCode, updated_at: nowIso })
+          }).catch(() => null)
+        );
+        if (effectiveExamsById.has(kClean)) {
+          effectiveExamsById.get(kClean).is_active = statusCode;
+          effectiveExamsById.get(kClean).updated_at = nowIso;
+        }
+      } else if (statusCode === 1 && isTargetGlobal && (ex.is_active === 1 || ex.is_active === "1")) {
+        const otherScope = getExamScopeInfo(ex);
+        if (otherScope.scope === "all") {
+          patchPromises.push(
+            fetch(`${fbBase}/exams/${k}.json`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ is_active: 0, updated_at: nowIso })
+            }).catch(() => null)
+          );
+          if (effectiveExamsById.has(kClean)) {
+            effectiveExamsById.get(kClean).is_active = 0;
+          }
+        }
+      }
+    });
+
+    // Ensure both canonical and legacy keys are patched
     patchPromises.push(
-      fetch(`${fbBase}/exams/${examId}.json`, {
+      fetch(`${fbBase}/exams/${cleanTargetId}.json`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_active: statusCode })
+        body: JSON.stringify({ is_active: statusCode, updated_at: nowIso })
       }).catch(() => null),
-      fetch(`${fbBase}/exams/exams_${examId}.json`, {
+      fetch(`${fbBase}/exams/exams_${cleanTargetId}.json`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ is_active: statusCode })
+        body: JSON.stringify({ is_active: statusCode, updated_at: nowIso })
       }).catch(() => null)
     );
 
-    // 2. Synchronize active_exam.json, settings.json, and questions.json for students
-    if (statusCode === 1) {
-      const examTitle = targetExam?.title || "اختبار مدرسة البيان";
-      const examDuration = targetExam?.duration_minutes || 20;
-      const examQuestions = targetExam?.questions || [];
-
-      patchPromises.push(
-        fetch(`${fbBase}/settings.json`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            active_exam_id: Number(examId) || examId,
-            duration_minutes: examDuration,
-            exam_status: "open",
-            exam_title: examTitle,
-            is_active: 1
-          })
-        }).catch(() => null),
-        fetch(`${fbBase}/active_exam.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            id: Number(examId) || examId,
-            cloud_id: `exams_${examId}`,
-            title: examTitle,
-            duration_minutes: examDuration,
-            is_active: 1,
-            status: "open",
-            questions: examQuestions,
-            updated_at: new Date().toISOString()
-          })
-        }).catch(() => null),
-        fetch(`${fbBase}/questions.json`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(examQuestions)
-        }).catch(() => null)
-      );
-    } else {
-      patchPromises.push(
-        fetch(`${fbBase}/settings.json`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            is_active: 0,
-            exam_status: "closed"
-          })
-        }).catch(() => null),
-        fetch(`${fbBase}/active_exam.json`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            is_active: 0,
-            status: "closed"
-          })
-        }).catch(() => null)
-      );
-    }
-
     await Promise.all(patchPromises);
-    showAlert(statusCode === 1 ? "تم تفعيل الاختبار للطلاب ومزامنته سحابياً بنجاح." : "تم تعطيل الاختبار.", true);
+
+    // 2. Recompute best fallback exam for /active_exam.json, /settings.json, and /questions.json
+    //    Prefer an open GLOBAL exam; otherwise use any remaining open exam (with its target_scope metadata).
+    await syncFallbackActiveExamToCloud(fbBase, effectiveExamsById, nowIso);
+    const statusMsg = statusCode === 1
+      ? (isTargetGlobal
+          ? "تم تفعيل الاختبار العام لجميع الحلقات ومزامنته سحابياً بنجاح."
+          : `تم تفعيل الاختبار لـ (${targetScopeInfo.names.join("، ")}) بنجاح دون التأثير على باقي الحلقات.`)
+      : (statusCode === 2 ? "تم تعيين الاختبار كـ «قريباً»." : "تم إغلاق الاختبار.");
+    showAlert(statusMsg, true);
     await loadExams();
   } catch (err) {
     console.error("setExamStatus error:", err);
@@ -769,14 +1160,108 @@ async function deactivateExam(examId) {
   return setExamStatus(examId, 0);
 }
 
+async function syncFallbackActiveExamToCloud(fbBase, effectiveExamsMap, nowIso = new Date().toISOString()) {
+  const openCandidates = Array.from(effectiveExamsMap.values()).filter(ex => ex && Number(ex.is_active) === 1);
+  const openGlobal = openCandidates.find(ex => getExamScopeInfo(ex).scope === "all");
+  const chosenFallback = openGlobal || openCandidates[0] || null;
+  const tasks = [];
+
+  if (chosenFallback) {
+    const fbScope = getExamScopeInfo(chosenFallback);
+    const examTitle = chosenFallback.title || "اختبار مدرسة البيان";
+    const examDuration = chosenFallback.duration_minutes || 20;
+    const examQuestions = chosenFallback.questions || [];
+    const chosenId = Number(chosenFallback.id) || chosenFallback.id;
+
+    tasks.push(
+      fetch(`${fbBase}/settings.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          active_exam_id: chosenId,
+          duration_minutes: examDuration,
+          exam_status: "open",
+          exam_title: examTitle,
+          is_active: 1,
+          target_scope: fbScope.scope,
+          target_circle_ids: fbScope.ids,
+          target_circle_names: fbScope.names
+        })
+      }).catch(() => null),
+      fetch(`${fbBase}/active_exam.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: chosenId,
+          cloud_id: `exams_${chosenId}`,
+          title: examTitle,
+          duration_minutes: examDuration,
+          is_active: 1,
+          status: "open",
+          target_scope: fbScope.scope,
+          target_circle_ids: fbScope.ids,
+          target_circle_names: fbScope.names,
+          questions: examQuestions,
+          updated_at: nowIso
+        })
+      }).catch(() => null),
+      fetch(`${fbBase}/questions.json`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(examQuestions)
+      }).catch(() => null)
+    );
+  } else {
+    tasks.push(
+      fetch(`${fbBase}/settings.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          is_active: 0,
+          exam_status: "closed",
+          target_scope: "all",
+          target_circle_ids: [],
+          target_circle_names: []
+        })
+      }).catch(() => null),
+      fetch(`${fbBase}/active_exam.json`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          is_active: 0,
+          status: "closed"
+        })
+      }).catch(() => null)
+    );
+  }
+
+  await Promise.all(tasks);
+}
+
 async function deleteExam(examId) {
   const ok = window.AlbayanDialog
     ? await AlbayanDialog.confirm("هل أنت متأكد من رغبتك في حذف هذا الاختبار نهائياً؟", "حذف الاختبار", { isDestructive: true })
-    : confirm("هل أنت تأكد من رغبتك في حذف هذا الاختبار؟");
+    : confirm("هل أنت متأكد من رغبتك في حذف هذا الاختبار؟");
   if (!ok) return;
 
+  const cleanId = String(examId).replace(/^exams_/i, "");
+
+  // Optimistically remove from local cache & close editor if this exam is currently open
+  window.allLoadedExamsCache = (window.allLoadedExamsCache || []).filter(ex =>
+    ex && String(ex.id).replace(/^exams_/i, "") !== cleanId
+  );
+  try { localStorage.setItem("cached_exams_list", JSON.stringify(window.allLoadedExamsCache)); } catch (e) {}
+  try { localStorage.removeItem(`cached_questions_${cleanId}`); } catch (e) {}
+  if (window.AlbayanLocalDB && typeof window.AlbayanLocalDB.deleteLocalExam === "function") {
+    window.AlbayanLocalDB.deleteLocalExam(cleanId).catch(() => {});
+  }
+  const editingId = document.getElementById("editingExamId")?.value;
+  if (editingId && String(editingId).replace(/^exams_/i, "") === cleanId) {
+    closeExamEditor();
+  }
+
   try {
-    const res = await fetch(`/api/exams/${examId}`, { method: "DELETE", headers: csrfHeaders() });
+    const res = await fetch(`/api/exams/${cleanId}`, { method: "DELETE", headers: csrfHeaders() });
     const data = await res.json();
     if (res.ok && data.success) {
       showAlert(data.message, true);
@@ -785,13 +1270,27 @@ async function deleteExam(examId) {
     }
   } catch (err) {}
 
-  // Direct Serverless Firebase fallback
+  // Direct Serverless Firebase deletion + re-sync active_exam/settings if needed
   try {
     const fbBase = getAdminFbBase();
     await Promise.all([
-      fetch(`${fbBase}/exams/${examId}.json`, { method: "DELETE" }).catch(() => null),
-      fetch(`${fbBase}/exams/exams_${examId}.json`, { method: "DELETE" }).catch(() => null)
+      fetch(`${fbBase}/exams/${cleanId}.json`, { method: "DELETE" }).catch(() => null),
+      fetch(`${fbBase}/exams/exams_${cleanId}.json`, { method: "DELETE" }).catch(() => null)
     ]);
+
+    try {
+      const eRes = await fetch(`${fbBase}/exams.json?_cb=${Date.now()}`);
+      const allExams = (eRes && eRes.ok) ? (await eRes.json() || {}) : {};
+      const remainingMap = new Map();
+      Object.entries(allExams).forEach(([k, ex]) => {
+        if (!ex || typeof ex !== "object") return;
+        const kClean = String(ex.id !== undefined ? ex.id : (ex.local_id !== undefined ? ex.local_id : k)).replace(/^exams_/i, "");
+        if (kClean === cleanId) return;
+        remainingMap.set(kClean, { ...(remainingMap.get(kClean) || {}), ...ex, id: ex.id !== undefined ? ex.id : kClean });
+      });
+      await syncFallbackActiveExamToCloud(fbBase, remainingMap);
+    } catch (e) {}
+
     showAlert("تم حذف الاختبار بنجاح من السحابة.", true);
     await loadExams();
   } catch (err) {
@@ -897,7 +1396,19 @@ async function openExamEditor(examId, title, duration) {
   document.getElementById("editingExamId").value = examId;
   document.getElementById("examTitle").value = title;
   document.getElementById("durationMinutes").value = duration;
-  document.getElementById("editingExamHeaderTitle").innerHTML = `<i data-lucide="edit-3" style="width:22px; height:22px; vertical-align:-3px;"></i> تعديل: ${title}`;
+  document.getElementById("editingExamHeaderTitle").innerHTML = `<i data-lucide="edit-3" style="width:22px; height:22px; vertical-align:-3px;"></i> تعديل: ${escapeHtml(title)}`;
+
+  // Hydrate target circles selector for this exam
+  const cachedEx = findExamInCache(examId);
+  const scopeInfo = getExamScopeInfo(cachedEx || {});
+  setTargetScopeUI("edit", scopeInfo.scope, scopeInfo.ids);
+  loadCirclesForExams().then(() => {
+    const freshEx = findExamInCache(examId);
+    const freshScope = getExamScopeInfo(freshEx || {});
+    if (document.getElementById("editTargetScope")?.value === "circles") {
+      renderTargetCirclesChips("edit", freshScope.ids);
+    }
+  }).catch(() => {});
 
   const section = document.getElementById("examEditorSection");
   section.style.display = "block";
@@ -921,11 +1432,17 @@ function closeExamEditor() {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
-async function autoSaveExamSettings() {
+async function autoSaveExamSettings(showToast = false) {
   const examId = document.getElementById("editingExamId")?.value;
   const title = document.getElementById("examTitle")?.value.trim();
   const duration_minutes = parseInt(document.getElementById("durationMinutes")?.value, 10);
   if (!examId || !title || !duration_minutes) return;
+
+  const target = resolveTargetCirclesFromForm("edit");
+  if (showToast && document.getElementById("editTargetScope")?.value === "circles" && target.target_circle_ids.length === 0) {
+    showAlert("يرجى اختيار حلقة واحدة على الأقل أو اختيار «جميع الحلقات».", false);
+    return;
+  }
 
   const updateUI = () => {
     const headerTitle = document.getElementById("editingExamHeaderTitle");
@@ -937,72 +1454,32 @@ async function autoSaveExamSettings() {
     }
   };
 
-  try {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 1200);
-    const res = await fetch(`/api/exams/${examId}`, {
-      method: "PUT",
-      headers: csrfHeaders(),
-      body: JSON.stringify({ title, duration_minutes }),
-      signal: controller.signal
-    });
-    clearTimeout(timeoutId);
-    const data = await res.json();
-    if (res.ok && data.success) {
-      updateUI();
-      await loadExams();
-      return;
-    }
-  } catch (err) {}
+  const ok = await persistExamMetadataPatch(examId, {
+    title,
+    duration_minutes,
+    ...target,
+    updated_at: new Date().toISOString()
+  });
 
-  // Direct Firebase RTDB fallback
-  try {
-    const fbBase = getAdminFbBase();
-    await Promise.all([
-      fetch(`${fbBase}/exams/${examId}.json`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, duration_minutes })
-      }).catch(() => null),
-      fetch(`${fbBase}/exams/exams_${examId}.json`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title, duration_minutes })
-      }).catch(() => null)
-    ]);
-
-    // If active exam, also patch settings.json and active_exam.json
-    try {
-      const sRes = await fetch(`${fbBase}/settings.json`);
-      if (sRes.ok) {
-        const sData = await sRes.json();
-        if (sData && String(sData.active_exam_id) === String(examId)) {
-          await Promise.all([
-            fetch(`${fbBase}/settings.json`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ exam_title: title, duration_minutes: duration_minutes })
-            }).catch(() => null),
-            fetch(`${fbBase}/active_exam.json`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ title, duration_minutes })
-            }).catch(() => null)
-          ]);
-        }
-      }
-    } catch(e) {}
-
+  if (ok) {
     updateUI();
     await loadExams();
-  } catch (err) {
-    console.error("autoSaveExamSettings error:", err);
+    if (showToast) {
+      showAlert(
+        target.target_scope === "circles"
+          ? `تم حفظ إعدادات الاختبار وتخصيصه لـ (${target.target_circle_names.join("، ")}) ✓`
+          : "تم حفظ إعدادات الاختبار لجميع الحلقات ✓",
+        true
+      );
+    }
+  } else if (showToast) {
+    showAlert("تعذر حفظ إعدادات الاختبار.", false);
   }
 }
 
 async function saveExamSettings(e) {
   if (e && e.preventDefault) e.preventDefault();
-  await autoSaveExamSettings();
+  await autoSaveExamSettings(true);
 }
 
 function switchQTab(qtype) {
@@ -2223,6 +2700,13 @@ window.injectByType = injectByType;
 window.clearByType = clearByType;
 window.clearAllQuestions = clearAllQuestions;
 window.initMobileSidebar = initMobileSidebar;
+window.loadCirclesForExams = loadCirclesForExams;
+window.onExamsCircleFilterChange = onExamsCircleFilterChange;
+window.setTargetScopeUI = setTargetScopeUI;
+window.toggleAllTargetCircles = toggleAllTargetCircles;
+window.updateTargetCirclesCount = updateTargetCirclesCount;
+window.openAssignCirclesModal = openAssignCirclesModal;
+window.saveQuickCircleAssignment = saveQuickCircleAssignment;
 
 
 

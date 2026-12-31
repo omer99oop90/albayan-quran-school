@@ -1751,41 +1751,83 @@ async function saveCircleForm(e) {
   showNotice(isEdit ? "تم تحديث بيانات الحلقة القرآنية بنجاح ✓" : "تمت إضافة الحلقة القرآنية بنجاح ✓", true);
 }
 
+let isDeletingCircleInProgress = false;
+
 async function confirmDeleteCurrentCircle() {
-  const rawCircleId = document.getElementById("circleIdInput").value;
-  const circleName = document.getElementById("circleName").value;
+  if (isDeletingCircleInProgress) return;
+  const rawCircleId = document.getElementById("circleIdInput")?.value;
+  const circleName = document.getElementById("circleName")?.value || "الحلقة";
   if (!rawCircleId) return;
 
-  if (!confirm(`هل أنت متأكد من رغبتك في حذف حلقة "${circleName}" بالكامل؟\n\nتنبيه: سيتم حذف جميع بيانات وسجلات طلاب هذه الحلقة نهائياً ولا يمكن التراجع.`)) {
-    return;
-  }
+  const confirmMsg = `هل أنت متأكد من رغبتك في حذف حلقة "${circleName}" بالكامل؟\n\nتنبيه: سيتم حذف جميع بيانات وسجلات طلاب هذه الحلقة نهائياً ولا يمكن التراجع.`;
+  const confirmed = (window.AlbayanDialog && typeof window.AlbayanDialog.confirm === "function")
+    ? await window.AlbayanDialog.confirm(confirmMsg, "تأكيد حذف الحلقة", { confirmText: "نعم، حذف الحلقة", cancelText: "إلغاء", isDestructive: true, danger: true })
+    : confirm(confirmMsg);
+  if (!confirmed) return;
 
-  const circleId = normalizeCircleId(rawCircleId);
+  isDeletingCircleInProgress = true;
+  const delBtn = document.getElementById("btnDeleteCircle");
+  if (delBtn) delBtn.disabled = true;
 
-  closeModal("circleModal");
-  closeModal("createCircleModal");
+  try {
+    const circleId = normalizeCircleId(rawCircleId);
+    const cidStr = String(circleId);
 
-  if (window.AlbayanRecordsCenter && typeof window.AlbayanRecordsCenter.bindCircleToTemplate === "function") {
-    window.AlbayanRecordsCenter.bindCircleToTemplate(cleanCid, selectedTemplateId).catch(() => {});
-  }
-  if (String(normalizeCircleId(activeCircleId)) === String(circleId)) {
-    closeCircleRoster();
-  }
+    closeModal("circleModal");
+    closeModal("createCircleModal");
 
-  if (window.CirclesService && typeof window.CirclesService.deleteCircle === 'function') {
-    await window.CirclesService.deleteCircle(circleId);
-    cachedCircles = window.CirclesService.getCachedCircles();
+    // Clean up any Records Center template binding for this deleted circle
+    if (window.AlbayanRecordsCenter && typeof window.AlbayanRecordsCenter.bindCircleToTemplate === "function") {
+      window.AlbayanRecordsCenter.bindCircleToTemplate(circleId, "default").catch(() => {});
+    }
+
+    // Clear active circle references if they pointed to the deleted circle
+    if (activeCircleId !== null && activeCircleId !== undefined && String(normalizeCircleId(activeCircleId)) === cidStr) {
+      if (typeof closeCircleRoster === "function") closeCircleRoster();
+    }
+    try {
+      const savedActiveCid = localStorage.getItem("albayan_active_circle_id");
+      if (savedActiveCid !== null && String(normalizeCircleId(savedActiveCid)) === cidStr) {
+        localStorage.removeItem("albayan_active_circle_id");
+      }
+      const navRaw = sessionStorage.getItem("albayan_teacher_circle_nav");
+      if (navRaw) {
+        const navObj = JSON.parse(navRaw);
+        if (navObj && navObj.single && String(normalizeCircleId(navObj.single.id)) === cidStr) {
+          sessionStorage.removeItem("albayan_teacher_circle_nav");
+        }
+      }
+    } catch (e) {}
+
+    if (window.CirclesService && typeof window.CirclesService.deleteCircle === 'function') {
+      const res = await window.CirclesService.deleteCircle(circleId);
+      cachedCircles = window.CirclesService.getCachedCircles();
+      renderCirclesGrid(cachedCircles);
+      if (res && res.synced) {
+        showNotice(`تم حذف حلقة "${circleName}" وجميع بياناتها سحابياً بنجاح ☁️✓`, true);
+      } else {
+        showNotice(`تم حذف حلقة "${circleName}" محلياً وستُحذف سحابياً عند عودة الاتصال ✓`, true);
+      }
+      return;
+    }
+
+    cachedCircles = (cachedCircles || []).filter(c => String(normalizeCircleId(c.id)) !== cidStr);
+    try {
+      localStorage.setItem("albayan_cached_circles", JSON.stringify(cachedCircles));
+      localStorage.setItem("cached_circles_list", JSON.stringify(cachedCircles));
+    } catch (e) {}
     renderCirclesGrid(cachedCircles);
+    if (typeof window.deleteCircleFromFirebase === 'function') {
+      await window.deleteCircleFromFirebase(circleId);
+    }
     showNotice(`تم حذف حلقة "${circleName}" بنجاح ✓`, true);
-    return;
+  } catch (err) {
+    console.error("confirmDeleteCurrentCircle error:", err);
+    showNotice("حدث خطأ أثناء حذف الحلقة. يرجى المحاولة مجدداً.", false);
+  } finally {
+    isDeletingCircleInProgress = false;
+    if (delBtn) delBtn.disabled = false;
   }
-
-  cachedCircles = (cachedCircles || []).filter(c => String(normalizeCircleId(c.id)) !== String(circleId));
-  renderCirclesGrid(cachedCircles);
-  if (typeof window.deleteCircleFromFirebase === 'function') {
-    await window.deleteCircleFromFirebase(circleId);
-  }
-  showNotice(`تم حذف حلقة "${circleName}" بنجاح ✓`, true);
 }
 
 // Fallback alias for older references

@@ -2,11 +2,11 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>مركز السجلات | مدرسة البيان لتعليم القرآن</title>
   <script src="theme-init.js?v=5.0"></script>
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="records_center.css?v=2.0" />
+  <link rel="stylesheet" href="records_center.css?v=3.0" />
 </head>
 <body class="records-center-page">
   <div class="rc-shell">
@@ -26,13 +26,13 @@
       </div>
 
       <div class="rc-topbar-actions">
-        <button type="button" class="rc-btn rc-btn-sm" onclick="triggerImportTemplate()">
-          <i data-lucide="upload" style="width:14px; height:14px;"></i>
+        <button type="button" class="rc-btn rc-btn-sm rc-btn-ghost" onclick="triggerImportTemplate()" aria-label="استيراد قالب سجل">
+          <i data-lucide="upload" style="width:14px; height:14px;" aria-hidden="true"></i>
           <span>استيراد</span>
         </button>
         <input type="file" id="rcImportInput" accept=".json,application/json" style="display:none;" onchange="handleImportTemplateFile(event)" />
-        <button type="button" class="rc-btn rc-btn-excel rc-btn-sm" onclick="createNewBlankTemplate()">
-          <i data-lucide="plus" style="width:15px; height:15px;"></i>
+        <button type="button" class="rc-btn rc-btn-excel rc-btn-sm" id="rcNewRecordTopBtn" onclick="createNewBlankTemplate()">
+          <i data-lucide="plus" style="width:15px; height:15px;" aria-hidden="true"></i>
           <span>سجل جديد</span>
         </button>
       </div>
@@ -41,16 +41,19 @@
     <!-- 3 Clean Workspace Tabs -->
     <nav class="rc-tabs" role="tablist" aria-label="أقسام مركز السجلات">
       <button type="button" class="rc-tab-btn active" id="rcTabGallery" role="tab" aria-selected="true" onclick="switchRcTab('gallery')">
-        <i data-lucide="layout-grid" style="width:15px; height:15px;"></i>
-        <span>معرض السجلات</span>
+        <i data-lucide="layout-grid" style="width:15px; height:15px;" aria-hidden="true"></i>
+        <span class="rc-tab-full">معرض السجلات</span>
+        <span class="rc-tab-short">السجلات</span>
       </button>
       <button type="button" class="rc-tab-btn" id="rcTabDesigner" role="tab" aria-selected="false" onclick="switchRcTab('designer')">
-        <i data-lucide="sheet" style="width:15px; height:15px;"></i>
-        <span>محرر إكسل</span>
+        <i data-lucide="sheet" style="width:15px; height:15px;" aria-hidden="true"></i>
+        <span class="rc-tab-full">محرر إكسل</span>
+        <span class="rc-tab-short">المحرر</span>
       </button>
       <button type="button" class="rc-tab-btn" id="rcTabBindings" role="tab" aria-selected="false" onclick="switchRcTab('bindings')">
-        <i data-lucide="link-2" style="width:15px; height:15px;"></i>
-        <span>ربط الحلقات</span>
+        <i data-lucide="link-2" style="width:15px; height:15px;" aria-hidden="true"></i>
+        <span class="rc-tab-full">ربط الحلقات</span>
+        <span class="rc-tab-short">الحلقات</span>
       </button>
     </nav>
 
@@ -86,32 +89,30 @@
     <!-- TAB 2: EXCEL SPREADSHEET STUDIO -->
     <section class="rc-panel" id="rcPanelDesigner">
       <div class="rc-excel-workbench">
-        <!-- Excel Top Ribbon -->
+        <!-- Excel Top Ribbon (2 Clean Organized Rows) -->
         <div class="rc-excel-ribbon">
-          <div class="rc-ribbon-group" style="flex:1; min-width:220px;">
-            <select id="rcDesignerTemplateSelect" class="rc-select" style="max-width:200px;" onchange="selectTemplateForDesign(this.value)" aria-label="اختر السجل"></select>
-            <input type="text" id="rcEditName" class="rc-input rc-sheet-name-input" placeholder="اسم السجل..." oninput="onDesignerMetaChange()" aria-label="اسم السجل" />
+          <div class="rc-ribbon-identity">
+            <select id="rcDesignerTemplateSelect" class="rc-select rc-ribbon-select" onchange="selectTemplateForDesign(this.value)" aria-label="اختر السجل"></select>
+            <input type="text" id="rcEditName" class="rc-input rc-sheet-name-input" placeholder="اسم السجل…" autocomplete="off" oninput="onDesignerMetaChange()" aria-label="اسم السجل" />
           </div>
 
-          <div class="rc-ribbon-group">
-            <button type="button" class="rc-btn rc-btn-sm" onclick="insertExcelColumn()" title="إضافة عمود مخصص جديد">
-              <i data-lucide="plus" style="width:14px; height:14px; color:var(--rc-excel);"></i>
-              <span>عمود جديد</span>
-            </button>
-            <button type="button" class="rc-btn rc-btn-sm" id="rcToggleBlocksBtn" onclick="toggleStandardBlocksDrawer()">
-              <i data-lucide="blocks" style="width:14px; height:14px;"></i>
-              <span>حقول قياسية</span>
-            </button>
-            <button type="button" class="rc-btn rc-btn-sm" id="rcToggleSettingsBtn" onclick="toggleSheetSettingsDrawer()">
-              <i data-lucide="sliders-horizontal" style="width:14px; height:14px;"></i>
-              <span>إعدادات</span>
-            </button>
-            <button type="button" class="rc-btn rc-btn-sm" onclick="openBindingsForCurrentDraft()">
-              <i data-lucide="link-2" style="width:14px; height:14px;"></i>
-              <span>ربط الحلقات</span>
-            </button>
-            <button type="button" class="rc-btn rc-btn-excel rc-btn-sm" onclick="saveCurrentDraftTemplate()">
-              <i data-lucide="save" style="width:14px; height:14px;"></i>
+          <div class="rc-ribbon-actions">
+            <div class="rc-ribbon-tools">
+              <button type="button" class="rc-btn rc-btn-sm" onclick="insertExcelColumn()" title="إضافة عمود مخصص جديد">
+                <i data-lucide="plus" style="width:14px; height:14px; color:var(--rc-excel);" aria-hidden="true"></i>
+                <span>عمود</span>
+              </button>
+              <button type="button" class="rc-btn rc-btn-sm" id="rcToggleBlocksBtn" onclick="toggleStandardBlocksDrawer()" aria-expanded="false">
+                <i data-lucide="blocks" style="width:14px; height:14px;" aria-hidden="true"></i>
+                <span>حقول</span>
+              </button>
+              <button type="button" class="rc-btn rc-btn-sm" id="rcToggleSettingsBtn" onclick="toggleSheetSettingsDrawer()" aria-expanded="false">
+                <i data-lucide="sliders-horizontal" style="width:14px; height:14px;" aria-hidden="true"></i>
+                <span>إعدادات</span>
+              </button>
+            </div>
+            <button type="button" class="rc-btn rc-btn-excel rc-btn-sm rc-btn-save" onclick="saveCurrentDraftTemplate()">
+              <i data-lucide="save" style="width:14px; height:14px;" aria-hidden="true"></i>
               <span>حفظ</span>
             </button>
           </div>
@@ -126,23 +127,23 @@
         <!-- Collapsible Sheet Settings Drawer -->
         <div class="rc-settings-drawer" id="rcSettingsDrawer">
           <div class="rc-drawer-grid">
-            <div class="rc-field">
+            <div class="rc-field rc-field-wide">
               <label for="rcEditDesc">وصف السجل</label>
-              <input type="text" id="rcEditDesc" class="rc-input" placeholder="وصف مختصر..." oninput="onDesignerMetaChange()" />
+              <input type="text" id="rcEditDesc" class="rc-input" placeholder="وصف مختصر يوضح استخدام السجل…" autocomplete="off" oninput="onDesignerMetaChange()" />
             </div>
             <div class="rc-field">
-              <label for="rcEditPenalty">خصم الغياب لليوم</label>
-              <input type="number" id="rcEditPenalty" class="rc-input" step="0.25" min="0" max="10" oninput="onDesignerMetaChange()" />
+              <label for="rcEditPenalty">خصم الغياب/يوم</label>
+              <input type="number" id="rcEditPenalty" class="rc-input" step="0.25" min="0" max="10" inputmode="decimal" oninput="onDesignerMetaChange()" />
             </div>
             <div class="rc-field">
               <label for="rcEditPass">حد النجاح (%)</label>
-              <input type="number" id="rcEditPass" class="rc-input" min="0" max="100" oninput="onDesignerMetaChange()" />
+              <input type="number" id="rcEditPass" class="rc-input" min="0" max="100" inputmode="numeric" oninput="onDesignerMetaChange()" />
             </div>
             <div class="rc-field">
               <label for="rcEditExcellent">حد التميز (%)</label>
-              <input type="number" id="rcEditExcellent" class="rc-input" min="0" max="100" oninput="onDesignerMetaChange()" />
+              <input type="number" id="rcEditExcellent" class="rc-input" min="0" max="100" inputmode="numeric" oninput="onDesignerMetaChange()" />
             </div>
-            <div class="rc-field">
+            <div class="rc-field rc-field-swatches">
               <label>لون الهوية</label>
               <div class="rc-swatches" id="rcColorSwatches"></div>
             </div>
@@ -174,10 +175,10 @@
           <div class="rc-status-pills">
             <span class="rc-pill" id="rcDesignerTotalPill">المجموع: 200 درجة</span>
             <span class="rc-pill" id="rcPreviewMetaPill">0 عمود</span>
-            <span style="font-size:11.5px;">انقر على أي عمود لتخصيصه، أو اكتب في الخلايا لتجربة الحساب التلقائي</span>
+            <span class="rc-status-hint">اسحب الجدول يميناً ويساراً لعرض بقية الأعمدة، أو انقر على العمود لتعديله</span>
           </div>
           <button type="button" class="rc-btn rc-btn-sm" onclick="addSampleExcelRow()">
-            <i data-lucide="user-plus" style="width:13px; height:13px;"></i>
+            <i data-lucide="user-plus" style="width:13px; height:13px;" aria-hidden="true"></i>
             <span>صف تجريبي</span>
           </button>
         </div>
@@ -188,16 +189,16 @@
     <section class="rc-panel" id="rcPanelBindings">
       <div class="rc-card">
         <div class="rc-bindings-toolbar">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; flex:1;">
-            <select id="rcBindingTargetTemplate" class="rc-select" style="min-width:210px; max-width:280px;" onchange="onBindingTargetTemplateChange()"></select>
-            <input type="search" id="rcCirclesSearch" class="rc-input" style="min-width:170px; max-width:240px;" placeholder="بحث عن حلقة أو معلم..." oninput="renderBindingsList()" />
+          <div class="rc-bindings-filters">
+            <select id="rcBindingTargetTemplate" class="rc-select" onchange="onBindingTargetTemplateChange()" aria-label="اختر السجل المستهدف"></select>
+            <input type="search" id="rcCirclesSearch" class="rc-input" placeholder="بحث عن حلقة أو معلم…" autocomplete="off" oninput="renderBindingsList()" aria-label="بحث في الحلقات" />
           </div>
-          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <div class="rc-bindings-actions">
             <button type="button" class="rc-btn rc-btn-sm" onclick="toggleSelectAllCircles(true)">تحديد الكل</button>
             <button type="button" class="rc-btn rc-btn-sm" onclick="toggleSelectAllCircles(false)">إلغاء التحديد</button>
-            <button type="button" class="rc-btn rc-btn-excel rc-btn-sm" onclick="saveBulkCircleBindings()">
-              <i data-lucide="check" style="width:14px; height:14px;"></i>
-              <span>حفظ ربط الحلقات</span>
+            <button type="button" class="rc-btn rc-btn-excel rc-btn-sm rc-btn-save" onclick="saveBulkCircleBindings()">
+              <i data-lucide="check" style="width:14px; height:14px;" aria-hidden="true"></i>
+              <span>حفظ الربط</span>
             </button>
           </div>
         </div>

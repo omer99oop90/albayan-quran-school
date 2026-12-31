@@ -1202,6 +1202,23 @@
         localStorage.removeItem('albayan_cached_circles');
         localStorage.removeItem('cached_circles_list');
         localStorage.setItem('albayan_v3_tombstone_reset', '1');
+      } else {
+        // Hydrate persisted tombstones into sessionDeletedMap so reloads never resurrect deleted entities
+        Object.keys(sessionDeletedMap).forEach(key => {
+          try {
+            const raw = localStorage.getItem(key);
+            if (raw) {
+              const arr = JSON.parse(raw);
+              if (Array.isArray(arr)) {
+                arr.forEach(id => {
+                  if (id !== null && id !== undefined && String(id).trim() !== '') {
+                    sessionDeletedMap[key].add(String(id));
+                  }
+                });
+              }
+            }
+          } catch (e) {}
+        });
       }
     } catch (e) {}
 
@@ -1220,6 +1237,21 @@
       if (sessionDeletedMap[storageKey]) {
         sessionDeletedMap[storageKey].forEach(id => set.add(String(id)));
       }
+      try {
+        const raw = localStorage.getItem(storageKey);
+        if (raw) {
+          const arr = JSON.parse(raw);
+          if (Array.isArray(arr)) {
+            arr.forEach(id => {
+              if (id !== null && id !== undefined && String(id).trim() !== '') {
+                const s = String(id);
+                set.add(s);
+                if (sessionDeletedMap[storageKey]) sessionDeletedMap[storageKey].add(s);
+              }
+            });
+          }
+        }
+      } catch (e) {}
       return set;
     }
 
@@ -1411,19 +1443,37 @@
         } catch (e) {}
       }
 
-      // 2. Fetch `/circles`, `/users`, and `/students` in parallel from Firebase
-      const [circlesRes, usersRes, studentsRes] = await Promise.all([
+      // 2. Fetch `/circles`, `/users`, `/students`, and cloud tombstones in parallel from Firebase
+      const [circlesRes, usersRes, studentsRes, metaDelRes] = await Promise.all([
         AlbayanFirebaseDAL.get('circles', { bypassDedup: !!options.forceRefresh }),
         AlbayanFirebaseDAL.get('users'),
-        AlbayanFirebaseDAL.get('students', { bypassDedup: !!options.forceRefresh })
+        AlbayanFirebaseDAL.get('students', { bypassDedup: !!options.forceRefresh }),
+        AlbayanFirebaseDAL.get('sync_meta/deleted_circles', { bypassDedup: !!options.forceRefresh, retries: 0 }).catch(() => ({ ok: false, data: null }))
       ]);
 
-      if (!circlesRes.ok || circlesRes.data === null) {
+      // Apply cloud delete tombstones so deletions on another device propagate reliably
+      const cloudDeletedCircleIds = new Set();
+      if (metaDelRes && metaDelRes.ok && metaDelRes.data && typeof metaDelRes.data === 'object') {
+        Object.keys(metaDelRes.data).forEach(dk => {
+          const normDk = AlbayanDataNormalizer.normalizeCircleId(dk);
+          if (normDk !== null) {
+            cloudDeletedCircleIds.add(String(normDk));
+            AlbayanStateStore.addDeletedId('deleted_circles', normDk);
+            AlbayanStateStore.unregisterKnownCircle(normDk);
+          }
+        });
+      }
+
+      if (!circlesRes.ok) {
         AlbayanDiagnostics.setConnectionStatus(navigator.onLine ? 'online' : 'offline');
+        const filteredLocal = (localCircles || []).filter(c => {
+          const cid = AlbayanDataNormalizer.normalizeCircleId(c && c.id);
+          return cid !== null && !AlbayanStateStore.getDeletedIds('deleted_circles').has(String(cid));
+        });
         return {
           ok: false,
           fromCloud: false,
-          circles: localCircles || [],
+          circles: filteredLocal,
           error: circlesRes.error
         };
       }
@@ -1434,6 +1484,7 @@
       }
 
       const deletedCircleIds = AlbayanStateStore.getDeletedIds('deleted_circles');
+      cloudDeletedCircleIds.forEach(id => deletedCircleIds.add(id));
       const deletedStudentIds = AlbayanStateStore.getDeletedIds('deleted_students');
 
       // Merge cloud students with known local non-deleted students so student_count never drops
@@ -1448,7 +1499,7 @@
       }
 
       const { circles: resolvedCloudCircles, redundantKeys } = AlbayanDataNormalizer.resolveCircles(
-        circlesRes.data,
+        circlesRes.data || {},
         usersRes.ok ? usersRes.data : null,
         combinedStudentsData,
         deletedCircleIds,
@@ -1456,60 +1507,89 @@
       );
 
       // Register all cloud circles as known circles
-      resolvedCloudCircles.forEach(c => AlbayanStateStore.registerKnownCircle(c));
-
-      // 3. Union-merge any locally known non-deleted circles (e.g. newly created circles)
-      const knownLocalCircles = AlbayanStateStore.getKnownCircles();
-      knownLocalCircles.forEach(kc => {
-        const cid = AlbayanDataNormalizer.normalizeCircleId(kc.id);
-        if (cid === null || deletedCircleIds.has(String(cid))) return;
-        const existsIdx = resolvedCloudCircles.findIndex(c => String(c.id) === String(cid));
-        if (existsIdx === -1 && kc.name) {
-          const liveKnownStudents = AlbayanStateStore.getKnownStudentsForCircle(cid);
-          const restoredCircle = {
-            ...kc,
-            id: cid,
-            local_id: cid,
-            student_count: Math.max(Number(kc.student_count || 0), liveKnownStudents.length)
-          };
-          resolvedCloudCircles.unshift(restoredCircle);
-          // Self-heal Firebase in background if newly created circle was missing from cloud
-          AlbayanFirebaseDAL.put(`circles/${cid}`, restoredCircle, { retries: 0 }).catch(() => {});
-        }
+      const cloudCircleIdSet = new Set();
+      resolvedCloudCircles.forEach(c => {
+        AlbayanStateStore.registerKnownCircle(c);
+        cloudCircleIdSet.add(String(AlbayanDataNormalizer.normalizeCircleId(c.id)));
       });
 
-      // 4. Merge any pending local circle creations/edits from outbox
+      // 3. Collect pending local circle mutations from outbox BEFORE reconciling knownLocalCircles
+      //    so deleted circles on another device are NEVER resurrected, while offline-created circles ARE preserved.
+      const pendingCreateOrUpdateIds = new Set();
+      const pendingDeleteIds = new Set();
+      let pendingQueue = [];
       if (window.AlbayanLocalDB && typeof window.AlbayanLocalDB.getPendingSyncQueue === 'function') {
         try {
-          const pending = await window.AlbayanLocalDB.getPendingSyncQueue();
-          pending.forEach(item => {
-            if (item.entity === 'circles' && item.payload) {
-              const cid = AlbayanDataNormalizer.normalizeCircleId(item.entity_id || item.payload.id);
-              if (cid === null || deletedCircleIds.has(String(cid))) return;
-              const idx = resolvedCloudCircles.findIndex(c => String(c.id) === String(cid));
-              if (item.action === 'DELETE_CIRCLE') {
-                if (idx >= 0) resolvedCloudCircles.splice(idx, 1);
-              } else if (idx >= 0) {
-                resolvedCloudCircles[idx] = { ...resolvedCloudCircles[idx], ...item.payload, id: cid, local_id: cid };
-              } else if (item.payload.name) {
-                resolvedCloudCircles.unshift({ ...item.payload, id: cid, local_id: cid });
-              }
+          pendingQueue = await window.AlbayanLocalDB.getPendingSyncQueue();
+          pendingQueue.forEach(item => {
+            if (item && item.entity === 'circles') {
+              const cid = AlbayanDataNormalizer.normalizeCircleId(item.entity_id || (item.payload && item.payload.id));
+              if (cid === null) return;
+              if (item.action === 'DELETE_CIRCLE') pendingDeleteIds.add(String(cid));
+              else if (item.payload) pendingCreateOrUpdateIds.add(String(cid));
             }
           });
         } catch (e) {}
       }
 
+      // Prune stale knownLocalCircles missing from cloud (e.g., deleted from another device)
+      // unless they have a pending local create/update queued for sync.
+      const knownLocalCircles = AlbayanStateStore.getKnownCircles();
+      knownLocalCircles.forEach(kc => {
+        const cid = AlbayanDataNormalizer.normalizeCircleId(kc.id);
+        if (cid === null) return;
+        const cidStr = String(cid);
+        if (deletedCircleIds.has(cidStr) || pendingDeleteIds.has(cidStr)) {
+          AlbayanStateStore.unregisterKnownCircle(cid);
+          return;
+        }
+        if (!cloudCircleIdSet.has(cidStr) && !pendingCreateOrUpdateIds.has(cidStr)) {
+          // Circle was deleted remotely — purge locally instead of resurrecting it!
+          AlbayanStateStore.unregisterKnownCircle(cid);
+          if (window.AlbayanLocalDB && typeof window.AlbayanLocalDB.deleteLocalCircle === 'function') {
+            window.AlbayanLocalDB.deleteLocalCircle(cid, { skipTombstone: true }).catch(() => {});
+          }
+        }
+      });
+
+      // 4. Merge any pending local circle creations/edits/deletes from outbox
+      pendingQueue.forEach(item => {
+        if (item.entity === 'circles') {
+          const cid = AlbayanDataNormalizer.normalizeCircleId(item.entity_id || (item.payload && item.payload.id));
+          if (cid === null) return;
+          const cidStr = String(cid);
+          const idx = resolvedCloudCircles.findIndex(c => String(AlbayanDataNormalizer.normalizeCircleId(c.id)) === cidStr);
+          if (item.action === 'DELETE_CIRCLE' || deletedCircleIds.has(cidStr)) {
+            if (idx >= 0) resolvedCloudCircles.splice(idx, 1);
+          } else if (item.payload) {
+            if (idx >= 0) {
+              resolvedCloudCircles[idx] = { ...resolvedCloudCircles[idx], ...item.payload, id: cid, local_id: cid };
+            } else if (item.payload.name) {
+              resolvedCloudCircles.unshift({ ...item.payload, id: cid, local_id: cid });
+            }
+          }
+        }
+      });
+
+      // Final safety filter against tombstones & pending deletes
+      const finalCircles = resolvedCloudCircles.filter(c => {
+        const cid = AlbayanDataNormalizer.normalizeCircleId(c && c.id);
+        if (cid === null) return false;
+        const cidStr = String(cid);
+        return !deletedCircleIds.has(cidStr) && !pendingDeleteIds.has(cidStr);
+      });
+
       // 5. Update state store and IndexedDB
-      AlbayanStateStore.setCircles(resolvedCloudCircles);
+      AlbayanStateStore.setCircles(finalCircles);
       if (window.AlbayanLocalDB && typeof window.AlbayanLocalDB.cacheCircles === 'function') {
-        window.AlbayanLocalDB.cacheCircles(resolvedCloudCircles).catch(() => {});
+        window.AlbayanLocalDB.cacheCircles(finalCircles).catch(() => {});
       }
 
       // 6. Clean up redundant `circles_<id>` keys in background if canonical key exists
       if (redundantKeys.length > 0) {
         redundantKeys.forEach(legacyKey => {
           const cleanId = AlbayanDataNormalizer.normalizeCircleId(legacyKey);
-          const canonicalCircle = resolvedCloudCircles.find(c => String(c.id) === String(cleanId));
+          const canonicalCircle = finalCircles.find(c => String(AlbayanDataNormalizer.normalizeCircleId(c.id)) === String(cleanId));
           if (canonicalCircle) {
             AlbayanFirebaseDAL.put(`circles/${cleanId}`, canonicalCircle, { retries: 0 }).then(putRes => {
               if (putRes.ok) {
@@ -1521,12 +1601,12 @@
       }
 
       AlbayanDiagnostics.setConnectionStatus('synced');
-      AlbayanDiagnostics.log('CirclesService', 'fetchCircles', 'ok', { count: resolvedCloudCircles.length });
+      AlbayanDiagnostics.log('CirclesService', 'fetchCircles', 'ok', { count: finalCircles.length });
 
       return {
         ok: true,
         fromCloud: true,
-        circles: resolvedCloudCircles,
+        circles: finalCircles,
         error: null
       };
     }
@@ -1594,8 +1674,9 @@
       const putRes = await AlbayanFirebaseDAL.put(`circles/${cleanId}`, canonicalCircle);
 
       if (putRes.ok) {
-        // Remove any legacy duplicate key `circles_<cleanId>`
+        // Remove any legacy duplicate key `circles_<cleanId>` and any old cloud tombstone
         AlbayanFirebaseDAL.remove(`circles/circles_${cleanId}`, { retries: 0 }).catch(() => {});
+        AlbayanFirebaseDAL.remove(`sync_meta/deleted_circles/${cleanId}`, { retries: 0 }).catch(() => {});
         if (qid && window.AlbayanLocalDB) {
           window.AlbayanLocalDB.markChangeSynced(qid).catch(() => {});
         }
@@ -1610,9 +1691,11 @@
     }
 
     /**
-     * Deletes a Circle and cascades deletion to its students & records.
+     * Deletes a Circle and cascades deletion to its students, records, CVs,
+     * and cleans up references in exams & pending sync queue.
      */
-    async function deleteCircle(circleId) {
+    async function deleteCircle(circleId, options = {}) {
+      const skipEnqueue = !!(options && options.skipEnqueue);
       const cleanId = AlbayanDataNormalizer.normalizeCircleId(circleId);
       if (cleanId === null || cleanId === undefined) {
         return { ok: false, synced: false, error: { message: 'معرّف الحلقة غير صالح.' } };
@@ -1628,30 +1711,83 @@
       AlbayanStateStore.setCircles(remaining);
       AlbayanStateStore.invalidateRawCloudCaches();
 
+      // Clear local cached rosters for this circle across memory & localStorage
+      try {
+        if (AlbayanStateStore.state && AlbayanStateStore.state.rostersByCirclePeriod) {
+          Array.from(AlbayanStateStore.state.rostersByCirclePeriod.keys()).forEach(k => {
+            if (k.startsWith(`${cidStr}_`)) AlbayanStateStore.state.rostersByCirclePeriod.delete(k);
+          });
+        }
+        if (AlbayanStateStore.state && AlbayanStateStore.state.studentsBaseByCircle) {
+          AlbayanStateStore.state.studentsBaseByCircle.delete(cidStr);
+        }
+        const activeCid = localStorage.getItem('albayan_active_circle_id');
+        if (activeCid !== null && String(AlbayanDataNormalizer.normalizeCircleId(activeCid)) === cidStr) {
+          localStorage.removeItem('albayan_active_circle_id');
+        }
+      } catch (e) {}
+
       let qid = null;
       if (window.AlbayanLocalDB) {
         try {
           await window.AlbayanLocalDB.deleteLocalCircle(cleanId);
-          qid = await window.AlbayanLocalDB.enqueueChange('DELETE_CIRCLE', 'circles', cleanId, { id: cleanId });
+          // Cancel any queued CREATE/UPDATE mutations for this deleted circle or its students
+          if (typeof window.AlbayanLocalDB.purgePendingMutationsForCircle === 'function') {
+            await window.AlbayanLocalDB.purgePendingMutationsForCircle(cleanId).catch(() => {});
+          }
+          if (!skipEnqueue) {
+            qid = await window.AlbayanLocalDB.enqueueChange('DELETE_CIRCLE', 'circles', cleanId, { id: cleanId });
+          }
         } catch (e) {}
       }
 
-      // 2. Delete both `/circles/<id>` and `/circles/circles_<id>` from Firebase RTDB
+      // 2. Delete `/circles/<id>`, `/circles/circles_<id>`, AND any custom/legacy RTDB keys pointing to this circleId
       AlbayanDiagnostics.setConnectionStatus('syncing');
-      const [delCanonical, delLegacy] = await Promise.all([
-        AlbayanFirebaseDAL.remove(`circles/${cleanId}`),
-        AlbayanFirebaseDAL.remove(`circles/circles_${cleanId}`)
-      ]);
-
-      // 3. Cascade delete students AND their student_records belonging to this circle cleanly
+      const circleKeysToRemove = new Set([cidStr, `circles_${cidStr}`]);
       try {
-        const [stuRes, recRes] = await Promise.all([
-          AlbayanFirebaseDAL.get('students'),
-          AlbayanFirebaseDAL.get('student_records')
+        const allCirclesRes = await AlbayanFirebaseDAL.get('circles', { bypassDedup: true, retries: 0 });
+        if (allCirclesRes && allCirclesRes.ok && allCirclesRes.data) {
+          AlbayanDataNormalizer.normalizeCollectionEntries(allCirclesRes.data).forEach(([k, val]) => {
+            const valCid = AlbayanDataNormalizer.normalizeCircleId(
+              val && val.id !== undefined ? val.id : (val && val.local_id !== undefined ? val.local_id : k)
+            );
+            if (valCid !== null && String(valCid) === cidStr) {
+              circleKeysToRemove.add(k);
+            }
+          });
+        }
+      } catch (e) {}
+
+      const circleDelResults = await Promise.all(
+        Array.from(circleKeysToRemove).map(k => AlbayanFirebaseDAL.remove(`circles/${k}`))
+      );
+      const anyCircleDelOk = circleDelResults.some(r => r && r.ok);
+
+      // Write cloud tombstone under sync_meta/deleted_circles so other devices drop it instead of resurrecting it
+      let tombstoneOk = false;
+      if (anyCircleDelOk) {
+        const tRes = await AlbayanFirebaseDAL.put(`sync_meta/deleted_circles/${cidStr}`, {
+          id: cleanId,
+          deleted_at: new Date().toISOString()
+        }, { retries: 0 }).catch(() => ({ ok: false }));
+        tombstoneOk = !!(tRes && tRes.ok);
+      }
+
+      // 3. Cascade delete students, student_records, student_cvs, student_cv_monthly_records,
+      //    and remove this circle from any exam's target_circle_ids
+      try {
+        const [stuRes, recRes, cvRes, cvMRes, examsRes] = await Promise.all([
+          AlbayanFirebaseDAL.get('students', { bypassDedup: true, retries: 0 }).catch(() => ({ ok: false })),
+          AlbayanFirebaseDAL.get('student_records', { bypassDedup: true, retries: 0 }).catch(() => ({ ok: false })),
+          AlbayanFirebaseDAL.get('student_cvs', { bypassDedup: true, retries: 0 }).catch(() => ({ ok: false })),
+          AlbayanFirebaseDAL.get('student_cv_monthly_records', { bypassDedup: true, retries: 0 }).catch(() => ({ ok: false })),
+          AlbayanFirebaseDAL.get('exams', { bypassDedup: true, retries: 0 }).catch(() => ({ ok: false }))
         ]);
+
         const orphanStudentIds = new Set();
         const delTasks = [];
-        if (stuRes.ok && stuRes.data) {
+
+        if (stuRes && stuRes.ok && stuRes.data) {
           const entries = AlbayanDataNormalizer.normalizeCollectionEntries(stuRes.data);
           for (const [k, s] of entries) {
             if (String(AlbayanDataNormalizer.normalizeCircleId(s.circle_id)) === cidStr) {
@@ -1669,21 +1805,71 @@
             }
           }
         }
-        if (recRes && recRes.ok && recRes.data && orphanStudentIds.size > 0) {
+
+        if (recRes && recRes.ok && recRes.data) {
           const recEntries = AlbayanDataNormalizer.normalizeCollectionEntries(recRes.data);
           for (const [rk, rv] of recEntries) {
             const rSid = AlbayanDataNormalizer.normalizeStudentId(rv && rv.student_id);
-            if (rSid !== null && orphanStudentIds.has(String(rSid))) {
+            const rCid = AlbayanDataNormalizer.normalizeCircleId(rv && rv.circle_id);
+            if ((rSid !== null && orphanStudentIds.has(String(rSid))) || (rCid !== null && String(rCid) === cidStr)) {
               delTasks.push(AlbayanFirebaseDAL.remove(`student_records/${rk}`, { retries: 0 }).catch(() => {}));
             }
           }
         }
+
+        if (cvRes && cvRes.ok && cvRes.data) {
+          const cvEntries = AlbayanDataNormalizer.normalizeCollectionEntries(cvRes.data);
+          for (const [ck, cv] of cvEntries) {
+            const cvSid = AlbayanDataNormalizer.normalizeStudentId(cv && (cv.student_id !== undefined ? cv.student_id : cv.id));
+            const cvCid = AlbayanDataNormalizer.normalizeCircleId(cv && cv.circle_id);
+            if ((cvSid !== null && orphanStudentIds.has(String(cvSid))) || (cvCid !== null && String(cvCid) === cidStr)) {
+              delTasks.push(AlbayanFirebaseDAL.remove(`student_cvs/${ck}`, { retries: 0 }).catch(() => {}));
+            }
+          }
+        }
+
+        if (cvMRes && cvMRes.ok && cvMRes.data && orphanStudentIds.size > 0) {
+          const mEntries = AlbayanDataNormalizer.normalizeCollectionEntries(cvMRes.data);
+          for (const [mk, mr] of mEntries) {
+            const mSid = AlbayanDataNormalizer.normalizeStudentId(mr && (mr.cv_id !== undefined ? mr.cv_id : mr.student_id));
+            if (mSid !== null && orphanStudentIds.has(String(mSid))) {
+              delTasks.push(AlbayanFirebaseDAL.remove(`student_cv_monthly_records/${mk}`, { retries: 0 }).catch(() => {}));
+            }
+          }
+        }
+
+        // Remove deleted circle ID from any exam's target_circle_ids
+        if (examsRes && examsRes.ok && examsRes.data) {
+          const exEntries = AlbayanDataNormalizer.normalizeCollectionEntries(examsRes.data);
+          for (const [ek, ex] of exEntries) {
+            if (ex && Array.isArray(ex.target_circle_ids) && ex.target_circle_ids.length > 0) {
+              const filteredIds = ex.target_circle_ids
+                .map(x => String(AlbayanDataNormalizer.normalizeCircleId(x) ?? x))
+                .filter(x => x !== cidStr);
+              if (filteredIds.length !== ex.target_circle_ids.length) {
+                const filteredNames = Array.isArray(ex.target_circle_names) && ex.target_circle_names.length === ex.target_circle_ids.length
+                  ? ex.target_circle_names.filter((_, idx) => String(AlbayanDataNormalizer.normalizeCircleId(ex.target_circle_ids[idx]) ?? ex.target_circle_ids[idx]) !== cidStr)
+                  : [];
+                const nextScope = filteredIds.length > 0 ? 'circles' : 'all';
+                delTasks.push(
+                  AlbayanFirebaseDAL.patch(`exams/${ek}`, {
+                    target_scope: nextScope,
+                    target_circle_ids: filteredIds,
+                    target_circle_names: filteredNames,
+                    updated_at: new Date().toISOString()
+                  }, { retries: 0 }).catch(() => {})
+                );
+              }
+            }
+          }
+        }
+
         if (delTasks.length > 0) {
           await Promise.allSettled(delTasks);
         }
       } catch (e) {}
 
-      if (delCanonical.ok || delLegacy.ok) {
+      if (anyCircleDelOk || tombstoneOk) {
         if (qid && window.AlbayanLocalDB) {
           window.AlbayanLocalDB.markChangeSynced(qid).catch(() => {});
         }
@@ -1693,7 +1879,7 @@
         return { ok: true, synced: true, error: null };
       }
 
-      return { ok: true, synced: false, error: delCanonical.error };
+      return { ok: true, synced: false, error: (circleDelResults[0] && circleDelResults[0].error) || null };
     }
 
     return {
@@ -2824,8 +3010,8 @@
     return !!(res && res.synced);
   }
 
-  async function deleteCircleFromFirebase(circleId) {
-    const res = await CirclesService.deleteCircle(circleId);
+  async function deleteCircleFromFirebase(circleId, options = {}) {
+    const res = await CirclesService.deleteCircle(circleId, options);
     return !!(res && res.synced);
   }
 

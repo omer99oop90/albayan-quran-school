@@ -400,7 +400,7 @@
               dedupMap.set(String(cleanId), merged);
             });
             Object.keys(pendingCircleUpdates).forEach(cid => {
-              if (!dedupMap.has(String(cid)) && !deletedCircles.includes(String(cid))) {
+              if (!dedupMap.has(String(cid)) && !deletedCircles.includes(String(cid)) && !pendingCircleDeletes.includes(String(cid))) {
                 const p = pendingCircleUpdates[cid];
                 if (p && p.name) {
                   const cleanId = normalizeCircleId(cid);
@@ -442,20 +442,22 @@
     });
   }
 
-  async function deleteLocalCircle(circleId) {
+  async function deleteLocalCircle(circleId, options = {}) {
     if (circleId === undefined || circleId === null) return false;
     const cleanId = normalizeCircleId(circleId);
     const rawStr = String(cleanId);
 
-    try {
-      const deletedCircles = JSON.parse(localStorage.getItem('deleted_circles') || '[]').map(String);
-      if (!deletedCircles.includes(rawStr)) {
-        deletedCircles.push(rawStr);
-        localStorage.setItem('deleted_circles', JSON.stringify(deletedCircles));
-      }
-    } catch (e) {}
+    if (!(options && options.skipTombstone)) {
+      try {
+        const deletedCircles = JSON.parse(localStorage.getItem('deleted_circles') || '[]').map(String);
+        if (!deletedCircles.includes(rawStr)) {
+          deletedCircles.push(rawStr);
+          localStorage.setItem('deleted_circles', JSON.stringify(deletedCircles));
+        }
+      } catch (e) {}
+    }
 
-    // Clean localStorage student caches for this circle
+    // Clean localStorage student & circle caches for this circle
     try {
       const keysToRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -469,7 +471,7 @@
 
     const db = await openDB();
     return new Promise((resolve) => {
-      const stores = ['circles', 'students', 'student_records'].filter(s => db.objectStoreNames.contains(s));
+      const stores = ['circles', 'students', 'student_records', 'student_cvs'].filter(s => db.objectStoreNames.contains(s));
       const tx = db.transaction(stores, 'readwrite');
       const circleStore = tx.objectStore('circles');
 
@@ -478,30 +480,85 @@
       if (!isNaN(Number(cleanId))) circleStore.delete(Number(cleanId));
       circleStore.delete(`circles_${rawStr}`);
 
+      const cleanupRecordsAndCvs = (orphanStudentIds) => {
+        if (tx.objectStoreNames.contains('student_records')) {
+          const recStore = tx.objectStore('student_records');
+          const recReq = recStore.getAll();
+          recReq.onsuccess = () => {
+            (recReq.result || []).forEach(r => {
+              const rCid = String(normalizeCircleId(r.circle_id));
+              const rSid = String(normalizeStudentId(r.student_id));
+              if (rCid === rawStr || orphanStudentIds.has(rSid)) {
+                recStore.delete(r.id);
+              }
+            });
+          };
+        }
+
+        if (tx.objectStoreNames.contains('student_cvs')) {
+          const cvStore = tx.objectStore('student_cvs');
+          const cvReq = cvStore.getAll();
+          cvReq.onsuccess = () => {
+            (cvReq.result || []).forEach(cv => {
+              const cvCid = String(normalizeCircleId(cv.circle_id));
+              const cvSid = String(normalizeStudentId(cv.student_id !== undefined ? cv.student_id : cv.id));
+              if (cvCid === rawStr || orphanStudentIds.has(cvSid)) {
+                cvStore.delete(cv.id);
+              }
+            });
+          };
+        }
+      };
+
       if (tx.objectStoreNames.contains('students')) {
         const stuStore = tx.objectStore('students');
         const stuReq = stuStore.getAll();
         stuReq.onsuccess = () => {
+          const orphanStudentIds = new Set();
           (stuReq.result || []).forEach(st => {
             if (String(normalizeCircleId(st.circle_id)) === rawStr) {
+              const sid = normalizeStudentId(st.id);
+              if (sid !== null) orphanStudentIds.add(String(sid));
               stuStore.delete(st.id);
             }
           });
+          cleanupRecordsAndCvs(orphanStudentIds);
         };
+      } else {
+        cleanupRecordsAndCvs(new Set());
       }
 
-      if (tx.objectStoreNames.contains('student_records')) {
-        const recStore = tx.objectStore('student_records');
-        const recReq = recStore.getAll();
-        recReq.onsuccess = () => {
-          (recReq.result || []).forEach(r => {
-            if (String(normalizeCircleId(r.circle_id)) === rawStr) {
-              recStore.delete(r.id);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  }
+
+  async function purgePendingMutationsForCircle(circleId) {
+    const cleanId = normalizeCircleId(circleId);
+    if (cleanId === null || cleanId === undefined) return false;
+    const rawStr = String(cleanId);
+    const db = await openDB();
+    if (!db.objectStoreNames.contains('sync_queue')) return false;
+    return new Promise((resolve) => {
+      const tx = db.transaction(['sync_queue'], 'readwrite');
+      const store = tx.objectStore('sync_queue');
+      const req = store.getAll();
+      req.onsuccess = () => {
+        (req.result || []).forEach(item => {
+          if (!item || item.status !== 'pending') return;
+          if (item.entity === 'circles') {
+            const itemCid = String(normalizeCircleId(item.entity_id || (item.payload && item.payload.id)));
+            if (itemCid === rawStr) {
+              store.delete(item.qid);
             }
-          });
-        };
-      }
-
+          } else if (item.entity === 'students' || item.entity === 'student_records') {
+            const itemCid = String(normalizeCircleId(item.circle_id || (item.payload && item.payload.circle_id)));
+            if (itemCid === rawStr) {
+              store.delete(item.qid);
+            }
+          }
+        });
+      };
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
     });
@@ -1487,7 +1544,7 @@
             }
           } else if (item.action === 'DELETE_CIRCLE') {
             if (typeof window.deleteCircleFromFirebase === 'function') {
-              const fbOk = await window.deleteCircleFromFirebase(item.entity_id);
+              const fbOk = await window.deleteCircleFromFirebase(item.entity_id, { skipEnqueue: true });
               if (fbOk) success = true;
             }
           }
@@ -1537,6 +1594,7 @@
     cacheCircles,
     saveLocalCircle,
     deleteLocalCircle,
+    purgePendingMutationsForCircle,
     getLocalCircles,
     getCircles: getLocalCircles,
     saveCircles: cacheCircles,

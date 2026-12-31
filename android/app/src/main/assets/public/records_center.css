@@ -1,6 +1,6 @@
 /* ============================================================================
-   ALBAYAN RECORDS CENTER — SELF-CONTAINED EXCEL STUDIO CSS
-   Zero external style.css conflicts • Full RTL • Full Dark Mode • Mobile-First
+   ALBAYAN RECORDS CENTER — SELF-CONTAINED EXCEL STUDIO CSS (v3)
+   Mobile-First • Full RTL • Full Dark Mode • Zero-Shadow • Keyboard-Safe
    ============================================================================ */
 
 *, *::before, *::after {
@@ -10,6 +10,7 @@
 
 :root,
 html[data-theme="light"] {
+  color-scheme: light;
   --rc-bg: #f4f6f9;
   --rc-surface: #ffffff;
   --rc-surface-2: #f8fafc;
@@ -17,7 +18,7 @@ html[data-theme="light"] {
   --rc-border: #dce3ec;
   --rc-border-strong: #cbd5e1;
   --rc-text: #0f172a;
-  --rc-muted: #64748b;
+  --rc-muted: #526074;
   --rc-primary: #2563eb;
   --rc-primary-soft: rgba(37, 99, 235, 0.10);
   --rc-excel: #15803d;
@@ -28,9 +29,11 @@ html[data-theme="light"] {
   --rc-danger: #dc2626;
   --rc-danger-soft: rgba(220, 38, 38, 0.10);
   --rc-radius: 14px;
+  --rc-ctrl-h: 36px;
 }
 
 html[data-theme="dark"] {
+  color-scheme: dark;
   --rc-bg: #0b1220;
   --rc-surface: #131c2e;
   --rc-surface-2: #192438;
@@ -39,10 +42,10 @@ html[data-theme="dark"] {
   --rc-border-strong: #394b6b;
   --rc-text: #f1f5f9;
   --rc-muted: #94a3b8;
-  --rc-primary: #3b82f6;
-  --rc-primary-soft: rgba(59, 130, 246, 0.18);
+  --rc-primary: #60a5fa;
+  --rc-primary-soft: rgba(96, 165, 250, 0.16);
   --rc-excel: #22c55e;
-  --rc-excel-soft: rgba(34, 197, 94, 0.15);
+  --rc-excel-soft: rgba(34, 197, 94, 0.16);
   --rc-excel-border: #22c55e;
   --rc-excel-header: #1a263b;
   --rc-excel-cell-border: #2a3a55;
@@ -58,11 +61,18 @@ html, body {
   font-family: var(--app-font, 'Cairo', 'Tajawal', system-ui, -apple-system, sans-serif);
   min-height: 100dvh;
   overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 button, input, select, textarea {
   font-family: inherit;
   color: inherit;
+  touch-action: manipulation;
+}
+
+:focus-visible {
+  outline: 2px solid var(--rc-primary);
+  outline-offset: 2px;
 }
 
 /* App Shell */
@@ -72,7 +82,7 @@ button, input, select, textarea {
   min-height: 100dvh;
   max-width: 1280px;
   margin: 0 auto;
-  padding: 14px 16px 40px;
+  padding: max(12px, env(safe-area-inset-top)) 16px max(32px, env(safe-area-inset-bottom));
 }
 
 /* Top Bar */
@@ -81,8 +91,7 @@ button, input, select, textarea {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .rc-topbar-right {
@@ -95,7 +104,7 @@ button, input, select, textarea {
 .rc-back-btn {
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: 10px;
   border: 1px solid var(--rc-border);
   background: var(--rc-surface);
   color: var(--rc-text);
@@ -112,14 +121,21 @@ button, input, select, textarea {
   background: var(--rc-surface-2);
 }
 
+.rc-title-group {
+  min-width: 0;
+}
+
 .rc-title-group h1 {
   margin: 0;
-  font-size: 19px;
+  font-size: 18.5px;
   font-weight: 900;
   line-height: 1.25;
   display: flex;
   align-items: center;
   gap: 7px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .rc-title-group p {
@@ -133,30 +149,45 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
-/* Clean Buttons */
+/* When editing inside Excel Studio, quiet the topbar "New" button so "Save" is the single primary CTA */
+body.rc-mode-designer #rcNewRecordTopBtn {
+  background: var(--rc-surface);
+  border-color: var(--rc-border-strong);
+  color: var(--rc-text);
+}
+
+body.rc-mode-designer #rcNewRecordTopBtn:hover {
+  background: var(--rc-surface-3);
+}
+
+/* Clean Unified Buttons */
 .rc-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 14px;
-  border-radius: 10px;
+  height: var(--rc-ctrl-h);
+  padding: 0 12px;
+  border-radius: 9px;
   border: 1px solid var(--rc-border);
   background: var(--rc-surface);
   color: var(--rc-text);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 800;
+  line-height: 1;
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
+  box-shadow: none !important;
   transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
 }
 
 .rc-btn:hover {
   background: var(--rc-surface-3);
+  border-color: var(--rc-border-strong);
 }
 
 .rc-btn:active {
@@ -168,15 +199,15 @@ button, input, select, textarea {
   cursor: not-allowed;
 }
 
+.rc-btn-ghost {
+  background: transparent;
+  border-color: var(--rc-border);
+}
+
 .rc-btn-primary {
   background: var(--rc-primary);
   border-color: var(--rc-primary);
   color: #ffffff;
-}
-
-.rc-btn-primary:hover {
-  background: var(--rc-primary);
-  filter: brightness(1.07);
 }
 
 .rc-btn-excel {
@@ -186,25 +217,24 @@ button, input, select, textarea {
 }
 
 .rc-btn-excel:hover {
-  background: var(--rc-excel);
-  filter: brightness(1.07);
+  background: #166534;
+  border-color: #166534;
 }
 
-.rc-btn-danger {
-  color: var(--rc-danger);
-  border-color: var(--rc-danger-soft);
-  background: var(--rc-danger-soft);
-}
-
-.rc-btn-danger:hover {
-  border-color: var(--rc-danger);
+html[data-theme="dark"] .rc-btn-excel:hover {
+  background: #16a34a;
+  border-color: #16a34a;
 }
 
 .rc-btn-sm {
-  height: 32px;
-  padding: 0 10px;
+  height: 34px;
+  padding: 0 11px;
   font-size: 12px;
   border-radius: 8px;
+}
+
+.rc-btn-save {
+  padding: 0 16px;
 }
 
 .rc-icon-btn {
@@ -220,6 +250,7 @@ button, input, select, textarea {
   justify-content: center;
   cursor: pointer;
   flex-shrink: 0;
+  box-shadow: none !important;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -242,16 +273,16 @@ button, input, select, textarea {
   border-color: var(--rc-danger);
 }
 
-/* Segmented Tabs */
+/* Segmented Tabs — Single Line at Every Viewport */
 .rc-tabs {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 5px;
+  gap: 4px;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: 11px;
   background: var(--rc-surface-3);
   border: 1px solid var(--rc-border);
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .rc-tab-btn {
@@ -259,21 +290,28 @@ button, input, select, textarea {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 38px;
+  height: 36px;
+  padding: 0 8px;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   color: var(--rc-muted);
   font-size: 13px;
   font-weight: 800;
+  white-space: nowrap;
   cursor: pointer;
-  transition: all 0.15s ease;
+  box-shadow: none !important;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .rc-tab-btn.active {
   background: var(--rc-surface);
   color: var(--rc-primary);
   border-color: var(--rc-border);
+}
+
+.rc-tab-short {
+  display: none;
 }
 
 .rc-panel {
@@ -289,7 +327,7 @@ button, input, select, textarea {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 10px;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .rc-stat-card {
@@ -300,12 +338,13 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   gap: 10px;
+  box-shadow: none !important;
 }
 
 .rc-stat-icon {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
   background: var(--rc-primary-soft);
   color: var(--rc-primary);
   display: flex;
@@ -319,6 +358,7 @@ button, input, select, textarea {
   font-size: 18px;
   font-weight: 900;
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .rc-stat-meta span {
@@ -327,11 +367,12 @@ button, input, select, textarea {
   font-weight: 700;
 }
 
-/* Gallery Grid */
+/* Gallery Grid — Balanced 3-col on desktop, uniform card heights */
 .rc-gallery-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+  align-items: stretch;
 }
 
 .rc-template-card {
@@ -341,6 +382,8 @@ button, input, select, textarea {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  height: 100%;
+  box-shadow: none !important;
   transition: border-color 0.15s ease;
 }
 
@@ -349,7 +392,7 @@ button, input, select, textarea {
 }
 
 .rc-template-stripe {
-  height: 4px;
+  height: 3px;
   width: 100%;
 }
 
@@ -376,9 +419,9 @@ button, input, select, textarea {
 }
 
 .rc-template-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -396,14 +439,15 @@ button, input, select, textarea {
 .rc-default-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
   font-size: 11px;
   font-weight: 800;
-  padding: 3px 8px;
-  border-radius: 999px;
   background: var(--rc-excel-soft);
   color: var(--rc-excel);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .rc-template-desc {
@@ -411,6 +455,10 @@ button, input, select, textarea {
   font-size: 12px;
   color: var(--rc-muted);
   line-height: 1.5;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .rc-pills-row {
@@ -423,19 +471,23 @@ button, input, select, textarea {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
-  border-radius: 7px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
   background: var(--rc-surface-2);
   border: 1px solid var(--rc-border);
   font-size: 11px;
   font-weight: 800;
   color: var(--rc-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .rc-col-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  margin-top: auto;
 }
 
 .rc-col-chip {
@@ -452,21 +504,34 @@ button, input, select, textarea {
   border-top: 1px solid var(--rc-border);
   background: var(--rc-surface-2);
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .rc-template-footer-group {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  width: 100%;
+}
+
+.rc-template-footer-group:first-child .rc-btn-excel {
+  flex: 1.25;
+}
+
+.rc-template-footer-group:first-child .rc-btn:not(.rc-btn-excel) {
+  flex: 1;
+}
+
+.rc-template-footer-group:last-child {
+  justify-content: flex-end;
+  padding-top: 6px;
+  border-top: 1px dashed var(--rc-border);
 }
 
 /* ============================================================================
    EXCEL WORKBENCH (محرر إكسل التفاعلي)
+   Clean Hierarchy: Identity Row -> Actions Row -> fx Inspector -> Sticky Grid
    ============================================================================ */
 .rc-excel-workbench {
   background: var(--rc-surface);
@@ -475,25 +540,51 @@ button, input, select, textarea {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  box-shadow: none !important;
 }
 
-/* Ribbon Bar */
+/* Organized Ribbon Bar */
 .rc-excel-ribbon {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: var(--rc-surface-2);
   border-bottom: 1px solid var(--rc-border);
 }
 
-.rc-ribbon-group {
+.rc-ribbon-identity {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex: 1;
+  min-width: 0;
+}
+
+.rc-ribbon-select {
+  width: 210px;
+  flex-shrink: 0;
+}
+
+.rc-sheet-name-input {
+  flex: 1;
+  min-width: 140px;
+  font-weight: 800;
+  border-color: var(--rc-border-strong);
+}
+
+.rc-ribbon-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.rc-ribbon-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .rc-input,
@@ -507,23 +598,20 @@ button, input, select, textarea {
   font-size: 13px;
   font-weight: 700;
   outline: none;
+  box-shadow: none !important;
 }
 
-.rc-input:focus,
-.rc-select:focus {
+.rc-input:focus-visible,
+.rc-select:focus-visible {
   border-color: var(--rc-primary);
-}
-
-.rc-sheet-name-input {
-  min-width: 180px;
-  font-weight: 900;
-  border-color: var(--rc-border-strong);
+  outline: 2px solid var(--rc-primary-soft);
+  outline-offset: 0;
 }
 
 /* Collapsible Sheet Settings Drawer */
 .rc-settings-drawer {
   display: none;
-  padding: 14px;
+  padding: 12px 14px;
   background: var(--rc-surface-2);
   border-bottom: 1px solid var(--rc-border);
 }
@@ -534,41 +622,45 @@ button, input, select, textarea {
 
 .rc-drawer-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
-  gap: 10px;
+  grid-template-columns: 2fr 1fr 1fr 1fr auto;
+  gap: 10px 12px;
+  align-items: end;
 }
 
 .rc-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
+  min-width: 0;
 }
 
 .rc-field label {
   font-size: 11.5px;
   font-weight: 800;
   color: var(--rc-muted);
+  white-space: nowrap;
 }
 
 .rc-swatches {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   height: 34px;
 }
 
 .rc-swatch {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   border: 2px solid transparent;
   cursor: pointer;
   padding: 0;
+  flex-shrink: 0;
 }
 
 .rc-swatch.active {
   border-color: var(--rc-text);
-  transform: scale(1.15);
+  transform: scale(1.12);
 }
 
 .rc-toggles-row {
@@ -600,7 +692,7 @@ button, input, select, textarea {
 /* Standard Blocks Quick Picker Bar */
 .rc-blocks-drawer {
   display: none;
-  padding: 10px 14px;
+  padding: 10px 12px;
   background: var(--rc-primary-soft);
   border-bottom: 1px solid var(--rc-border);
 }
@@ -608,7 +700,7 @@ button, input, select, textarea {
 .rc-blocks-drawer.open {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -632,71 +724,166 @@ button, input, select, textarea {
   color: var(--rc-primary);
 }
 
-/* Excel Formula / Column Inspector Bar (fx) */
+/* Excel Formula / Active Column Inspector Bar (fx) — Clean Grid Alignment */
 .rc-fx-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--rc-surface);
+  border-bottom: 1px solid var(--rc-border);
+}
+
+.rc-fx-row-main {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
-  padding: 8px 14px;
-  background: var(--rc-surface);
-  border-bottom: 1px solid var(--rc-border);
+  width: 100%;
+  min-width: 0;
 }
 
 .rc-fx-tag {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 30px;
+  height: 32px;
   padding: 0 10px;
   border-radius: 7px;
   background: var(--rc-excel-soft);
   color: var(--rc-excel);
   font-size: 12px;
   font-weight: 900;
-  font-family: monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .rc-fx-fields {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
   flex: 1;
   min-width: 0;
 }
 
 .rc-fx-fields .rc-input,
 .rc-fx-fields .rc-select {
-  height: 30px;
+  height: 32px;
   font-size: 12px;
   padding: 0 8px;
 }
 
-/* THE EXCEL SPREADSHEET GRID */
+.rc-fx-name {
+  flex: 1.4;
+  min-width: 110px;
+}
+
+.rc-fx-type {
+  flex: 1;
+  min-width: 105px;
+}
+
+.rc-fx-extra {
+  flex: 0.9;
+  min-width: 78px;
+}
+
+.rc-fx-group {
+  flex: 1;
+  min-width: 110px;
+}
+
+.rc-fx-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* On desktop, put fx bar on ONE crisp horizontal line: fx | fields | tools */
+@media (min-width: 960px) {
+  .rc-fx-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .rc-fx-header-mobile {
+    display: contents;
+  }
+  .rc-fx-tag {
+    order: 1;
+  }
+  .rc-fx-row-main {
+    order: 2;
+    flex: 1;
+  }
+  .rc-fx-tools {
+    order: 3;
+  }
+}
+
+/* THE EXCEL SPREADSHEET GRID — Sticky Row Index & Student Name Column */
 .rc-sheet-viewport {
   width: 100%;
   overflow: auto;
   max-height: 62dvh;
   background: var(--rc-surface);
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
 }
 
 .rc-excel-table {
   width: 100%;
-  border-collapse: collapse;
-  table-layout: auto;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 13px;
 }
 
 .rc-excel-table th,
 .rc-excel-table td {
-  border: 1px solid var(--rc-excel-cell-border);
+  border-left: 1px solid var(--rc-excel-cell-border);
+  border-bottom: 1px solid var(--rc-excel-cell-border);
   padding: 0;
   text-align: center;
   white-space: nowrap;
   position: relative;
+  font-variant-numeric: tabular-nums;
+}
+
+.rc-excel-table thead tr:first-child th {
+  border-top: 1px solid var(--rc-excel-cell-border);
+}
+
+/* Sticky Right Columns in RTL: # (right:0, 36px) + اسم الطالب (right:36px, 160px) */
+.rc-sticky-idx {
+  position: sticky !important;
+  right: 0;
+  z-index: 5;
+  width: 36px;
+  min-width: 36px;
+  max-width: 36px;
+  background: var(--rc-excel-header) !important;
+}
+
+.rc-sticky-name {
+  position: sticky !important;
+  right: 36px;
+  z-index: 4;
+  width: 162px;
+  min-width: 162px;
+  max-width: 185px;
+  background: var(--rc-surface) !important;
+  border-left: 2px solid var(--rc-border-strong) !important;
+}
+
+thead .rc-sticky-idx,
+thead .rc-sticky-name {
+  z-index: 6;
+  background: var(--rc-excel-header) !important;
+}
+
+.rc-excel-summary-row .rc-sticky-name {
+  background: var(--rc-excel-header) !important;
 }
 
 /* Excel Letters Row (A, B, C...) */
@@ -705,7 +892,7 @@ button, input, select, textarea {
   color: var(--rc-muted);
   font-size: 11px;
   font-weight: 900;
-  height: 26px;
+  height: 24px;
   padding: 0 8px;
   user-select: none;
   cursor: pointer;
@@ -714,21 +901,16 @@ button, input, select, textarea {
 .rc-excel-letters-row th.is-selected-col {
   background: var(--rc-excel-soft);
   color: var(--rc-excel);
-  box-shadow: inset 0 -2px 0 var(--rc-excel-border);
-}
-
-.rc-excel-letters-row th.rc-row-corner {
-  width: 38px;
-  min-width: 38px;
-  cursor: default;
+  border-bottom: 2px solid var(--rc-excel-border);
 }
 
 /* Group Row */
 .rc-excel-group-row th {
   background: var(--rc-surface-2);
-  font-size: 12px;
-  font-weight: 900;
-  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  height: 26px;
+  padding: 2px 10px;
   color: var(--rc-text);
 }
 
@@ -738,9 +920,13 @@ button, input, select, textarea {
   font-weight: 800;
   padding: 7px 10px;
   cursor: pointer;
-  min-width: 105px;
+  min-width: 118px;
   vertical-align: middle;
   transition: background-color 0.12s ease;
+}
+
+.rc-excel-head-row th.rc-col-wide {
+  min-width: 168px;
 }
 
 .rc-excel-head-row th:hover {
@@ -749,7 +935,7 @@ button, input, select, textarea {
 
 .rc-excel-head-row th.is-selected-col {
   background: var(--rc-excel-soft);
-  box-shadow: inset 0 2px 0 var(--rc-excel-border), inset 0 -2px 0 var(--rc-excel-border);
+  border-bottom: 2px solid var(--rc-excel-border);
 }
 
 .rc-excel-head-row th.is-disabled-col {
@@ -764,7 +950,7 @@ button, input, select, textarea {
 
 .rc-head-label-input {
   width: 100%;
-  min-width: 82px;
+  min-width: 96px;
   border: none;
   background: transparent;
   color: var(--rc-text);
@@ -778,7 +964,8 @@ button, input, select, textarea {
 
 .rc-head-label-input:focus {
   background: var(--rc-surface);
-  box-shadow: 0 0 0 2px var(--rc-excel-border);
+  outline: 2px solid var(--rc-excel-border);
+  outline-offset: -1px;
 }
 
 .rc-head-sub {
@@ -806,12 +993,9 @@ button, input, select, textarea {
 
 /* Row Index Cell */
 .rc-row-num {
-  background: var(--rc-excel-header);
   color: var(--rc-muted);
   font-size: 11.5px;
   font-weight: 800;
-  width: 38px;
-  min-width: 38px;
   padding: 8px 4px !important;
   user-select: none;
 }
@@ -823,7 +1007,7 @@ button, input, select, textarea {
 }
 
 .rc-cell.is-selected-col {
-  background: rgba(22, 163, 74, 0.04);
+  background: rgba(22, 163, 74, 0.05);
 }
 
 .rc-cell.is-disabled-col {
@@ -847,7 +1031,8 @@ button, input, select, textarea {
 .rc-cell-input:focus,
 .rc-cell-select:focus {
   background: var(--rc-surface);
-  box-shadow: inset 0 0 0 2px var(--rc-excel-border);
+  outline: 2px solid var(--rc-excel-border);
+  outline-offset: -2px;
 }
 
 .rc-cell-static {
@@ -860,13 +1045,18 @@ button, input, select, textarea {
   text-align: right !important;
   padding: 0 10px !important;
   font-weight: 800;
-  min-width: 135px;
 }
 
 .rc-cell-formula {
   padding: 0 10px !important;
   font-weight: 900;
   background: var(--rc-surface-2);
+}
+
+.rc-excel-summary-row td {
+  background: var(--rc-excel-header);
+  font-weight: 900;
+  height: 36px;
 }
 
 .rc-badge {
@@ -884,11 +1074,11 @@ button, input, select, textarea {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 8px 14px;
+  padding: 8px 12px;
   background: var(--rc-surface-2);
   border-top: 1px solid var(--rc-border);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--rc-muted);
 }
 
@@ -899,12 +1089,18 @@ button, input, select, textarea {
   flex-wrap: wrap;
 }
 
+.rc-status-hint {
+  font-size: 11.5px;
+  color: var(--rc-muted);
+}
+
 /* Bindings Panel */
 .rc-card {
   background: var(--rc-surface);
   border: 1px solid var(--rc-border);
   border-radius: var(--rc-radius);
-  padding: 16px;
+  padding: 14px;
+  box-shadow: none !important;
 }
 
 .rc-bindings-toolbar {
@@ -916,9 +1112,34 @@ button, input, select, textarea {
   margin-bottom: 14px;
 }
 
+.rc-bindings-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.rc-bindings-filters .rc-select {
+  flex: 1;
+  max-width: 280px;
+}
+
+.rc-bindings-filters .rc-input {
+  flex: 1;
+  max-width: 260px;
+}
+
+.rc-bindings-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
 .rc-circles-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
   gap: 10px;
 }
 
@@ -930,6 +1151,7 @@ button, input, select, textarea {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  box-shadow: none !important;
 }
 
 .rc-circle-card.selected {
@@ -950,7 +1172,8 @@ button, input, select, textarea {
   gap: 8px;
   cursor: pointer;
   font-weight: 900;
-  font-size: 14px;
+  font-size: 13.5px;
+  min-width: 0;
 }
 
 .rc-circle-check input {
@@ -958,6 +1181,7 @@ button, input, select, textarea {
   height: 17px;
   accent-color: var(--rc-primary);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .rc-circle-meta {
@@ -969,9 +1193,9 @@ button, input, select, textarea {
 /* Toast */
 .rc-toast {
   position: fixed;
-  bottom: 24px;
+  bottom: max(20px, env(safe-area-inset-bottom));
   left: 50%;
-  transform: translateX(-50%) translateY(20px);
+  transform: translateX(-50%) translateY(16px);
   z-index: 9999;
   padding: 10px 18px;
   border-radius: 10px;
@@ -991,26 +1215,105 @@ button, input, select, textarea {
   transform: translateX(-50%) translateY(0);
 }
 
-.rc-toast.ok {
-  background: #15803d;
+.rc-toast.ok { background: #15803d; }
+.rc-toast.err { background: #dc2626; }
+
+/* ============================================================================
+   TABLET & MOBILE RESPONSIVE (Clean Grid Stacking — Zero Ragged Rows)
+   ============================================================================ */
+@media (max-width: 959px) {
+  .rc-excel-ribbon {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .rc-ribbon-identity {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 8px;
+  }
+
+  .rc-ribbon-select,
+  .rc-sheet-name-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .rc-ribbon-actions {
+    justify-content: space-between;
+  }
+
+  .rc-drawer-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .rc-field-wide,
+  .rc-field-swatches {
+    grid-column: 1 / -1;
+  }
+
+  .rc-fx-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .rc-fx-row-main {
+    flex-wrap: wrap;
+  }
+
+  .rc-fx-name {
+    grid-column: 1 / -1;
+  }
 }
 
-.rc-toast.err {
-  background: #dc2626;
-}
-
-/* Mobile Responsive */
-@media (max-width: 768px) {
+@media (max-width: 640px) {
   .rc-shell {
-    padding: 10px 10px 32px;
+    padding: max(8px, env(safe-area-inset-top)) 10px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .rc-topbar {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .rc-back-btn {
+    width: 34px;
+    height: 34px;
   }
 
   .rc-title-group h1 {
-    font-size: 16.5px;
+    font-size: 16px;
   }
 
   .rc-title-group p {
-    font-size: 11px;
+    display: none;
+  }
+
+  .rc-topbar-actions {
+    gap: 6px;
+  }
+
+  .rc-topbar-actions .rc-btn {
+    height: 34px;
+    padding: 0 9px;
+    font-size: 11.5px;
+  }
+
+  .rc-tab-full {
+    display: none;
+  }
+
+  .rc-tab-short {
+    display: inline;
+  }
+
+  .rc-tab-btn {
+    font-size: 12.5px;
+    height: 36px;
+    gap: 5px;
   }
 
   .rc-summary-strip {
@@ -1021,34 +1324,177 @@ button, input, select, textarea {
     padding: 9px 10px;
     flex-direction: column;
     align-items: flex-start;
-    gap: 5px;
+    gap: 4px;
   }
 
   .rc-stat-icon {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
   }
 
   .rc-stat-meta strong {
     font-size: 16px;
   }
 
-  .rc-tab-btn {
+  .rc-stat-meta span {
+    font-size: 10.5px;
+  }
+
+  .rc-gallery-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rc-ribbon-identity {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .rc-ribbon-actions {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .rc-ribbon-tools {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 5px;
+  }
+
+  .rc-ribbon-tools .rc-btn {
+    padding: 0 6px;
     font-size: 11.5px;
-    height: 36px;
     gap: 4px;
   }
 
-  .rc-sheet-name-input {
-    width: 100%;
-    min-width: 0;
-  }
-
-  .rc-excel-ribbon {
-    padding: 9px 10px;
+  .rc-btn-save {
+    padding: 0 14px;
+    height: 34px;
   }
 
   .rc-fx-bar {
     padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .rc-fx-header-mobile {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+  }
+
+  .rc-fx-fields {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 6px;
+  }
+
+  .rc-fx-name {
+    grid-column: 1 / -1;
+  }
+
+  .rc-fx-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .rc-fx-tools .rc-icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+
+  .rc-sticky-idx {
+    display: none;
+  }
+
+  .rc-sticky-name {
+    right: 0;
+    width: 132px;
+    min-width: 132px;
+  }
+
+  .rc-excel-statusbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .rc-status-hint {
+    width: 100%;
+    font-size: 11px;
+  }
+
+  .rc-bindings-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .rc-bindings-filters {
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+  }
+
+  .rc-bindings-filters .rc-select,
+  .rc-bindings-filters .rc-input {
+    max-width: none;
+    width: 100%;
+  }
+
+  .rc-bindings-actions {
+    display: grid;
+    grid-template-columns: auto auto 1fr;
+    gap: 6px;
+  }
+
+  .rc-circles-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Virtual Keyboard Open Compression (short viewport height <= 540px) */
+@media (max-height: 540px) {
+  .rc-shell {
+    padding-top: 6px;
+    padding-bottom: 12px;
+  }
+  .rc-topbar {
+    margin-bottom: 6px;
+  }
+  .rc-title-group p,
+  .rc-status-hint {
+    display: none;
+  }
+  .rc-tabs {
+    margin-bottom: 6px;
+  }
+  .rc-tab-btn {
+    height: 32px;
+    font-size: 12px;
+  }
+  .rc-excel-ribbon {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .rc-ribbon-identity {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .rc-fx-bar {
+    padding: 6px 8px;
+    gap: 5px;
+  }
+  .rc-sheet-viewport {
+    max-height: 48dvh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
   }
 }

@@ -27,10 +27,13 @@ function updateExamModeBannerUI(draftRestored = false) {
 
   if (isPractice) {
     banner.className = "exam-mode-banner is-practice";
+    const practiceMsg = window.noExamForStudentCircle
+      ? "لا يوجد اختبار رسمي مخصص لحلقتك حالياً — يمكنك التدريب في الوضع التجريبي فقط دون رصد في السجل."
+      : "لا يوجد اختبار رسمي نشط حالياً — درجتك للتقييم الذاتي فقط ولا تُرصد في السجل.";
     banner.innerHTML = `
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
         <i data-lucide="sparkles" style="width:16px;height:16px;flex-shrink:0;"></i>
-        <span><strong>وضع التدريب التجريبي:</strong> لا يوجد اختبار رسمي نشط حالياً — درجتك للتقييم الذاتي فقط ولا تُرصد في السجل.</span>
+        <span><strong>وضع التدريب التجريبي:</strong> ${esc(practiceMsg)}</span>
       </div>
       ${draftBadge}
     `;
@@ -922,14 +925,103 @@ function closeDuplicateSessionModal() {
   }
 }
 
+function normalizeCircleIdForExamMatch(rawVal) {
+  if (rawVal === null || rawVal === undefined || rawVal === "") return "";
+  return String(rawVal).replace(/^circles_/i, "").trim();
+}
+
+function examIsGlobalScope(examObj) {
+  if (!examObj || typeof examObj !== "object") return true;
+  const rawIds = Array.isArray(examObj.target_circle_ids) ? examObj.target_circle_ids : [];
+  const cleanIds = rawIds.map(normalizeCircleIdForExamMatch).filter(Boolean);
+  if (cleanIds.length === 0) return true;
+  if (examObj.target_scope === "all") return true;
+  return false;
+}
+
+function examMatchesStudentCircle(examObj, studentCircleId, studentCircleName) {
+  if (!examObj || typeof examObj !== "object") return false;
+  if (examIsGlobalScope(examObj)) return true;
+
+  const cleanStudentCid = normalizeCircleIdForExamMatch(studentCircleId);
+  const rawIds = Array.isArray(examObj.target_circle_ids) ? examObj.target_circle_ids : [];
+  const cleanIds = rawIds.map(normalizeCircleIdForExamMatch).filter(Boolean);
+  if (cleanStudentCid && cleanIds.includes(cleanStudentCid)) return true;
+
+  const normStudentName = String(studentCircleName || "").trim();
+  const targetNames = Array.isArray(examObj.target_circle_names) ? examObj.target_circle_names : [];
+  if (normStudentName && targetNames.some(n => String(n || "").trim() === normStudentName)) return true;
+
+  return false;
+}
+
+async function resolveStudentCircleInfoForExam(fbBase) {
+  let circleId = "";
+  let circleName = "";
+  try {
+    const raw = localStorage.getItem("albayan_logged_user");
+    if (raw) {
+      const u = JSON.parse(raw);
+      circleId = normalizeCircleIdForExamMatch(u && u.circle_id);
+      circleName = String((u && u.circle_name) || "").trim();
+    }
+  } catch (e) {}
+
+  if (!circleId && typeof window.hydrateStudentProfile === "function") {
+    try {
+      const profile = await window.hydrateStudentProfile(null, fbBase);
+      if (profile) {
+        circleId = normalizeCircleIdForExamMatch(profile.circle_id);
+        circleName = String(profile.circle_name || circleName || "").trim();
+      }
+    } catch (e) {}
+  }
+
+  return { circleId, circleName };
+}
+
+function pickBestExamForCircle(examsObj, studentCircleId, studentCircleName) {
+  if (!examsObj || typeof examsObj !== "object") return { exam: null, hasOtherCircleOpenExam: false };
+  const entries = Array.isArray(examsObj) ? examsObj : Object.values(examsObj);
+  const openExams = entries.filter(ex => ex && typeof ex === "object" && (ex.is_active === 1 || ex.is_active === "1"));
+
+  if (openExams.length === 0) return { exam: null, hasOtherCircleOpenExam: false };
+
+  const sortByNewest = (a, b) => {
+    const tA = new Date(a.updated_at || a.created_at || 0).getTime() || 0;
+    const tB = new Date(b.updated_at || b.created_at || 0).getTime() || 0;
+    if (tB !== tA) return tB - tA;
+    return Number(b.id || 0) - Number(a.id || 0);
+  };
+
+  // Priority 1: Open exam specifically assigned to this student's circle
+  const circleSpecific = openExams
+    .filter(ex => !examIsGlobalScope(ex) && examMatchesStudentCircle(ex, studentCircleId, studentCircleName))
+    .sort(sortByNewest);
+  if (circleSpecific.length > 0) return { exam: circleSpecific[0], hasOtherCircleOpenExam: false };
+
+  // Priority 2: Open global exam available to all circles
+  const globalOpen = openExams
+    .filter(ex => examIsGlobalScope(ex))
+    .sort(sortByNewest);
+  if (globalOpen.length > 0) return { exam: globalOpen[0], hasOtherCircleOpenExam: false };
+
+  // Otherwise, open exams exist ONLY for other circles — never leak them to this student!
+  return { exam: null, hasOtherCircleOpenExam: true };
+}
+
 /**
- * Resilient multi-tier exam questions loader
+ * Resilient multi-tier exam questions loader (supports per-circle assigned exams)
  */
 async function fetchExamQuestionsWithFallback() {
   let questionsData = null;
+  let examsNodeReachable = false;
+  window.noExamForStudentCircle = false;
   const fbBase = typeof getStudentFbBase === "function"
     ? getStudentFbBase()
     : "https://bayan-56e77-default-rtdb.asia-southeast1.firebasedatabase.app";
+
+  const { circleId: studentCircleId, circleName: studentCircleName } = await resolveStudentCircleInfoForExam(fbBase);
 
   // Tier 1: Local server endpoint if reachable (skip in Capacitor serverless mode)
   if (!window.IS_CAPACITOR_APP) {
@@ -948,67 +1040,71 @@ async function fetchExamQuestionsWithFallback() {
     } catch (e) {}
   }
 
-  // Tier 2: Dedicated Firebase RTDB /active_exam.json (Ultra-fast & exact active exam for mobile)
+  // Tier 2: Firebase RTDB /exams.json (Primary source when per-circle exams may run concurrently!)
   if (!questionsData || questionsData.length === 0) {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const fbActiveRes = await fetch(`${fbBase}/active_exam.json`, { signal: controller.signal });
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      const fbExamsRes = await fetch(`${fbBase}/exams.json?_cb=${Date.now()}`, { signal: controller.signal });
       clearTimeout(timeoutId);
-      if (fbActiveRes.ok) {
-        const activeExam = await fbActiveRes.json();
-        if (activeExam && typeof activeExam === "object" && activeExam.questions) {
-          const raw = typeof activeExam.questions === "string" ? JSON.parse(activeExam.questions) : activeExam.questions;
-          if (Array.isArray(raw) && raw.length > 0) {
-            questionsData = normalizeQuestionsPayload(raw);
-            window.currentExamMode = "live";
-            window.diagnosticsState.firebaseStatus = "online";
-            window.diagnosticsState.source = "firebase";
-            window.diagnosticsState.examId = activeExam.cloud_id || `exams_${activeExam.id || 1}`;
-            updateDiagnosticsUI();
+      if (fbExamsRes.ok) {
+        examsNodeReachable = true;
+        const examsObj = await fbExamsRes.json();
+        if (examsObj && typeof examsObj === "object") {
+          const { exam: matchedExam, hasOtherCircleOpenExam } = pickBestExamForCircle(examsObj, studentCircleId, studentCircleName);
+          if (hasOtherCircleOpenExam) {
+            window.noExamForStudentCircle = true;
+          }
+          if (matchedExam && matchedExam.questions) {
+            const raw = typeof matchedExam.questions === "string" ? JSON.parse(matchedExam.questions) : matchedExam.questions;
+            if (Array.isArray(raw) && raw.length > 0) {
+              questionsData = normalizeQuestionsPayload(raw);
+              window.currentExamMode = "live";
+              window.diagnosticsState.firebaseStatus = "online";
+              window.diagnosticsState.source = "firebase";
+              window.diagnosticsState.examId = matchedExam.cloud_id || `exams_${matchedExam.id || 3}`;
+              updateDiagnosticsUI();
 
-            if (activeExam.title) {
-              const titleElem = document.getElementById("examTitleDisplay");
-              if (titleElem) titleElem.textContent = activeExam.title;
-            }
-            window.currentActiveExamMeta = {
-              id: activeExam.id || 1,
-              title: activeExam.title || "اختبار مدرسة البيان لتعليم القرآن الكريم",
-              duration_minutes: activeExam.duration_minutes || 20
-            };
-            if (activeExam.duration_minutes) {
-              applyFetchedExamDuration(activeExam.duration_minutes);
+              if (matchedExam.title) {
+                const titleElem = document.getElementById("examTitleDisplay");
+                if (titleElem) titleElem.textContent = matchedExam.title;
+              }
+              window.currentActiveExamMeta = {
+                id: matchedExam.id || 1,
+                title: matchedExam.title || "اختبار مدرسة البيان لتعليم القرآن الكريم",
+                duration_minutes: matchedExam.duration_minutes || 20,
+                target_scope: examIsGlobalScope(matchedExam) ? "all" : "circles"
+              };
+              if (matchedExam.duration_minutes) {
+                applyFetchedExamDuration(matchedExam.duration_minutes);
+              }
             }
           }
         }
       }
     } catch (e) {
-      console.warn("Firebase active_exam.json fetch fallback:", e);
+      console.warn("Firebase exams fetch fallback:", e);
     }
   }
 
-  // Tier 3: Firebase RTDB active exam from exams.json
-  if (!questionsData || questionsData.length === 0) {
+  // Tier 3: Dedicated Firebase RTDB /active_exam.json (only if /exams.json wasn't reachable, respecting circle scope)
+  if ((!questionsData || questionsData.length === 0) && !examsNodeReachable) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const fbExamsRes = await fetch(`${fbBase}/exams.json`, { signal: controller.signal });
+      const fbActiveRes = await fetch(`${fbBase}/active_exam.json?_cb=${Date.now()}`, { signal: controller.signal });
       clearTimeout(timeoutId);
-      if (fbExamsRes.ok) {
-        const examsObj = await fbExamsRes.json();
-        if (examsObj && typeof examsObj === "object") {
-          let activeExam = Object.values(examsObj).find(ex => ex && (ex.is_active === 1 || ex.is_active === "1"));
-          if (!activeExam) {
-            activeExam = Object.values(examsObj).find(ex => ex && ex.questions && ex.is_active !== 0 && ex.is_active !== "0");
-          }
-          if (activeExam && activeExam.questions) {
+      if (fbActiveRes.ok) {
+        const activeExam = await fbActiveRes.json();
+        if (activeExam && typeof activeExam === "object" && activeExam.is_active !== 0 && activeExam.is_active !== "0" && activeExam.status !== "closed") {
+          if (examMatchesStudentCircle(activeExam, studentCircleId, studentCircleName) && activeExam.questions) {
             const raw = typeof activeExam.questions === "string" ? JSON.parse(activeExam.questions) : activeExam.questions;
             if (Array.isArray(raw) && raw.length > 0) {
               questionsData = normalizeQuestionsPayload(raw);
               window.currentExamMode = "live";
               window.diagnosticsState.firebaseStatus = "online";
               window.diagnosticsState.source = "firebase";
-              window.diagnosticsState.examId = activeExam.cloud_id || `exams_${activeExam.id || 3}`;
+              window.diagnosticsState.examId = activeExam.cloud_id || `exams_${activeExam.id || 1}`;
               updateDiagnosticsUI();
 
               if (activeExam.title) {
@@ -1024,16 +1120,18 @@ async function fetchExamQuestionsWithFallback() {
                 applyFetchedExamDuration(activeExam.duration_minutes);
               }
             }
+          } else if (!examIsGlobalScope(activeExam)) {
+            window.noExamForStudentCircle = true;
           }
         }
       }
     } catch (e) {
-      console.warn("Firebase exams fetch fallback:", e);
+      console.warn("Firebase active_exam.json fetch fallback:", e);
     }
   }
 
-  // Tier 3b: Firebase RTDB questions.json directly
-  if (!questionsData || questionsData.length === 0) {
+  // Tier 3b: Firebase RTDB questions.json directly (only if /exams.json wasn't reachable)
+  if ((!questionsData || questionsData.length === 0) && !examsNodeReachable && !window.noExamForStudentCircle) {
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 1500);
